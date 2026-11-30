@@ -26,8 +26,8 @@ jobs:
       - run: python -m build
 
   sandbox-integration:
-    # A single hosted job per PR update, including draft PRs, avoids duplicate push runs.
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    # Run once per feature-branch push, including pushes backing a draft PR.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feat/functional-verification'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -39,7 +39,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
