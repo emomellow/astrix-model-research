@@ -1,6 +1,8 @@
 import hashlib
 import importlib
+import json
 import re
+import unicodedata
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -8,6 +10,7 @@ from typing import Any, Literal
 from pydantic import Field
 
 from .config import StrictModel
+from .execution import ExecutionStatus
 from .providers import TokenUsage
 from .repair import Iteration
 from .verification import Diagnostic
@@ -38,6 +41,36 @@ class DatasetRecord(StrictModel):
     license: str = Field(min_length=1)
     timestamp: datetime
     benchmark: bool = False
+    provider: Literal["unknown", "mock", "bedrock"] = "unknown"
+    provenance: str | None = Field(default=None, min_length=1)
+
+    @property
+    def quality_status(self) -> Literal["verified", "unverified"]:
+        if self.repair_history:
+            checked = self.repair_history[-1].verification
+            if (
+                checked.valid
+                and checked.status == ExecutionStatus.SUCCESS
+                and checked.isolated_execution
+                and checked.cases
+                and all(case.passed is True for case in checked.cases)
+                and self.final_response == self.repair_history[-1].response.text
+            ):
+                return "verified"
+        return "unverified"
+
+    @property
+    def training_eligible(self) -> bool:
+        return (
+            self.provider == "bedrock"
+            and "mock" not in self.model_id.casefold()
+            and self.quality_status == "verified"
+            and self.provenance is not None
+            and not self.benchmark
+            and self.rights_verified
+            and self.consent_verified
+        )
+
     rights_verified: bool = False
     consent_verified: bool = False
 
@@ -48,6 +81,12 @@ class DatasetRecord(StrictModel):
         return "validation" if bucket < 90 else "test"
 
 
+def prompt_key(prompt: str) -> str:
+    return " ".join(
+        re.findall(r"\w+", unicodedata.normalize("NFKC", prompt).casefold())
+    )
+
+
 def load_records(
     path: Path,
     benchmark_ids: set[str],
@@ -55,6 +94,7 @@ def load_records(
     *,
     training: bool = False,
 ) -> list[DatasetRecord]:
+    blocked_prompts = {prompt_key(item) for item in benchmark_prompts}
     records = []
     ids: set[str] = set()
     prompts: set[str] = set()
@@ -65,20 +105,23 @@ def load_records(
             if SECRET.search(line):
                 raise ValueError(f"Potential secret on line {number}.")
             try:
-                record = DatasetRecord.model_validate_json(line)
-            except ValueError:
+                payload = json.loads(line)
+                if not isinstance(payload, dict):
+                    raise TypeError
+                payload.pop("quality_status", None)
+                payload.pop("training_eligible", None)
+                record = DatasetRecord.model_validate(payload)
+            except (TypeError, ValueError):
                 raise ValueError(f"Invalid record on line {number}.") from None
             if SECRET.search(record.model_dump_json()):
                 raise ValueError(f"Potential secret on line {number}.")
-            prompt = " ".join(record.prompt.casefold().split())
+            prompt = prompt_key(record.prompt)
             if record.id in ids or prompt in prompts:
                 raise ValueError(f"Duplicate record on line {number}.")
             if training and (
-                record.benchmark
-                or record.task_id in benchmark_ids
-                or prompt in benchmark_prompts
-                or not record.rights_verified
-                or not record.consent_verified
+                not record.training_eligible
+                or record.task_id.casefold() in benchmark_ids
+                or any(key and f" {key} " in f" {prompt} " for key in blocked_prompts)
             ):
                 raise ValueError(f"Ineligible training record on line {number}.")
             ids.add(record.id)

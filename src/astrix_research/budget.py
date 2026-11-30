@@ -24,9 +24,13 @@ class BudgetLedger:
             "CREATE TABLE IF NOT EXISTS reservations "
             "(experiment TEXT NOT NULL, day TEXT NOT NULL, usd TEXT NOT NULL)"
         )
+        connection.execute(
+            "CREATE TABLE IF NOT EXISTS settlements "
+            "(reservation_id INTEGER PRIMARY KEY, actual_usd TEXT NOT NULL)"
+        )
         return connection
 
-    def reserve(self, experiment: str, amount: Decimal, *, confirmed: bool) -> None:
+    def reserve(self, experiment: str, amount: Decimal, *, confirmed: bool) -> int:
         if not self.config.live_inference_enabled or not confirmed:
             raise BudgetExceeded(
                 "Live inference requires configuration and explicit confirmation."
@@ -41,7 +45,10 @@ class BudgetLedger:
             )
         with closing(self._connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            rows = db.execute("SELECT experiment, usd FROM reservations").fetchall()
+            rows = db.execute(
+                "SELECT experiment, COALESCE(actual_usd, usd) FROM reservations "
+                "LEFT JOIN settlements ON reservation_id = reservations.rowid"
+            ).fetchall()
             total = sum((Decimal(cost) for _, cost in rows), Decimal(0))
             current = sum(
                 (Decimal(cost) for name, cost in rows if name == experiment), Decimal(0)
@@ -50,18 +57,60 @@ class BudgetLedger:
                 raise BudgetExceeded("Total budget exceeded.")
             if current + amount > self.config.max_single_experiment_cost:
                 raise BudgetExceeded("Experiment budget exceeded.")
-            db.execute(
+            inserted = db.execute(
                 "INSERT INTO reservations VALUES (?, ?, ?)",
                 (experiment, datetime.now(UTC).date().isoformat(), str(amount)),
             )
 
+            assert inserted.lastrowid is not None
+            return inserted.lastrowid
+
+    def settle(self, reservation_id: int, actual: Decimal) -> None:
+        if not actual.is_finite() or actual < 0:
+            raise ValueError("Invalid actual usage cost.")
+        with closing(self._connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if (
+                db.execute(
+                    "SELECT 1 FROM reservations WHERE rowid=?", (reservation_id,)
+                ).fetchone()
+                is None
+            ):
+                raise ValueError("Unknown reservation.")
+            prior = db.execute(
+                "SELECT actual_usd FROM settlements WHERE reservation_id=?",
+                (reservation_id,),
+            ).fetchone()
+            if prior is None:
+                db.execute(
+                    "INSERT INTO settlements VALUES (?, ?)",
+                    (reservation_id, str(actual)),
+                )
+            elif Decimal(prior[0]) != actual:
+                raise ValueError("Reservation already settled with a different amount.")
+
     def status(self) -> dict[str, object]:
-        total = Decimal(0)
+        booked = Decimal(0)
+        actual_total = Decimal(0)
+        uncertain = Decimal(0)
         daily: dict[str, Decimal] = {}
         if self.path.is_file():
             with closing(self._connect()) as db:
-                for day, value in db.execute("SELECT day, usd FROM reservations"):
-                    amount = Decimal(value)
-                    total += amount
+                for day, value, actual in db.execute(
+                    "SELECT day, usd, actual_usd FROM reservations "
+                    "LEFT JOIN settlements ON reservation_id = reservations.rowid"
+                ):
+                    amount = Decimal(actual if actual is not None else value)
+                    booked += amount
                     daily[day] = daily.get(day, Decimal(0)) + amount
-        return {"currency": "USD", "reserved_total": total, "reserved_by_day": daily}
+                    if actual is None:
+                        uncertain += amount
+                    else:
+                        actual_total += amount
+        return {
+            "currency": "USD",
+            "reserved_total": booked,
+            "reserved_by_day": daily,
+            "settled_actual": actual_total,
+            "unsettled_upper_bound": uncertain,
+        }

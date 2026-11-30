@@ -55,7 +55,7 @@ def guarded_bedrock(
             "Verify regional access and current official pricing before live inference."
         )
 
-    def reserve(request: ModelRequest) -> None:
+    def reserve(request: ModelRequest) -> int:
         if (
             request.model_id != model.model_id
             or request.config.max_output_tokens > model.max_output_tokens
@@ -67,7 +67,10 @@ def guarded_bedrock(
         if not 1 <= tokens <= 131072:
             raise ValueError("An input token upper bound within 1..131072 is required.")
         estimate = quote(model, tokens, request.config.max_output_tokens)
-        ledger.reserve(experiment, estimate.amount, confirmed=confirmed)
+        return ledger.reserve(experiment, estimate.amount, confirmed=confirmed)
+
+    def settle(reservation: int, usage: TokenUsage) -> None:
+        ledger.settle(reservation, estimate_cost(usage, price).amount)
 
     def client(timeout: int) -> ConverseClient:
         boto3 = importlib.import_module("boto3")
@@ -85,4 +88,4 @@ def guarded_bedrock(
             ),
         )
 
-    return BedrockProvider(client, reserve)
+    return BedrockProvider(client, reserve, settle)

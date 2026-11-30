@@ -110,10 +110,12 @@ class BedrockProvider:
     def __init__(
         self,
         client_factory: Callable[[int], ConverseClient],
-        authorize: Callable[[ModelRequest], None] | None = None,
+        authorize: Callable[[ModelRequest], int | None] | None = None,
+        settle: Callable[[int, TokenUsage], None] | None = None,
     ) -> None:
         self.client_factory = client_factory
         self.authorize = authorize
+        self.settle = settle
 
     def generate(self, request: ModelRequest) -> ModelResponse:
         if self.authorize is None:
@@ -133,7 +135,7 @@ class BedrockProvider:
             kwargs["system"] = [{"text": request.system}]
         started = perf_counter()
         for attempt in range(request.config.retries + 1):
-            self.authorize(request)
+            reservation = self.authorize(request)
             try:
                 payload = self.client_factory(request.config.timeout).converse(**kwargs)
             except Exception as exc:  # noqa: BLE001 - Adapt third-party provider errors.
@@ -168,6 +170,15 @@ class BedrockProvider:
                 sleep(0.25 * 2**attempt)
                 continue
             try:
+                usage = TokenUsage(
+                    input_tokens=payload["usage"]["inputTokens"],
+                    output_tokens=payload["usage"]["outputTokens"],
+                )
+            except (KeyError, TypeError, ValueError):
+                raise ProviderError(ErrorKind.INVALID_RESPONSE) from None
+            if self.settle is not None and reservation is not None:
+                self.settle(reservation, usage)
+            try:
                 text = "".join(
                     block["text"]
                     for block in payload["output"]["message"]["content"]
@@ -179,10 +190,7 @@ class BedrockProvider:
                     text=text,
                     latency_seconds=perf_counter() - started,
                     stop_reason=payload["stopReason"],
-                    usage=TokenUsage(
-                        input_tokens=payload["usage"]["inputTokens"],
-                        output_tokens=payload["usage"]["outputTokens"],
-                    ),
+                    usage=usage,
                 )
             except (KeyError, TypeError, ValueError):
                 raise ProviderError(ErrorKind.INVALID_RESPONSE) from None
