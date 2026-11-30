@@ -1,0 +1,141 @@
+[
+  {
+    "id": "normalize-label",
+    "category": "code_generation",
+    "difficulty": "easy",
+    "language": "python",
+    "description": "Implement normalize_label(value).",
+    "input": "A string with whitespace.",
+    "expected_behavior": "Trim and lowercase the input.",
+    "tests": [
+      "Parse and compile Python syntax without execution",
+      "Trim and lowercase the input."
+    ],
+    "criteria": [
+      "Valid Python syntax",
+      "Trim and lowercase the input."
+    ],
+    "source": "Original Astrix research fixture",
+    "license": "CC0-1.0",
+    "version": 1,
+    "fixtures": [
+      "def normalize_label(value):\n    return value.strip().lower()"
+    ]
+  },
+  {
+    "id": "empty-total",
+    "category": "bug_fixing",
+    "difficulty": "easy",
+    "language": "python",
+    "description": "Fix an empty-input failure in total(values).",
+    "input": "A list of integers, possibly empty.",
+    "expected_behavior": "Return zero for an empty list and the sum otherwise.",
+    "tests": [
+      "Parse and compile Python syntax without execution",
+      "Return zero for an empty list and the sum otherwise."
+    ],
+    "criteria": [
+      "Valid Python syntax",
+      "Return zero for an empty list and the sum otherwise."
+    ],
+    "source": "Original Astrix research fixture",
+    "license": "CC0-1.0",
+    "version": 1,
+    "fixtures": [
+      "def total(",
+      "def total(values):\n    return sum(values)"
+    ]
+  },
+  {
+    "id": "prefix-sums",
+    "category": "algorithmic_reasoning",
+    "difficulty": "easy",
+    "language": "python",
+    "description": "Implement prefix_sums(values) in linear time.",
+    "input": "A list of integers.",
+    "expected_behavior": "Return running totals in input order without mutating the list.",
+    "tests": [
+      "Parse and compile Python syntax without execution",
+      "Return running totals in input order without mutating the list."
+    ],
+    "criteria": [
+      "Valid Python syntax",
+      "Return running totals in input order without mutating the list."
+    ],
+    "source": "Original Astrix research fixture",
+    "license": "CC0-1.0",
+    "version": 1,
+    "fixtures": [
+      "from itertools import accumulate\ndef prefix_sums(values):\n    return list(accumulate(values))"
+    ]
+  },
+  {
+    "id": "inject-clock",
+    "category": "architecture",
+    "difficulty": "easy",
+    "language": "python",
+    "description": "Define a service accepting an injected clock callable.",
+    "input": "A callable returning the current timestamp.",
+    "expected_behavior": "Store the callable and consult it for each timestamp request.",
+    "tests": [
+      "Parse and compile Python syntax without execution",
+      "Store the callable and consult it for each timestamp request."
+    ],
+    "criteria": [
+      "Valid Python syntax",
+      "Store the callable and consult it for each timestamp request."
+    ],
+    "source": "Original Astrix research fixture",
+    "license": "CC0-1.0",
+    "version": 1,
+    "fixtures": [
+      "class ClockService:\n    def __init__(self, clock):\n        self.clock = clock\n    def now(self):\n        return self.clock()"
+    ]
+  },
+  {
+    "id": "escape-html",
+    "category": "secure_code",
+    "difficulty": "easy",
+    "language": "python",
+    "description": "Implement text_html(value) for embedding text in HTML.",
+    "input": "Arbitrary text.",
+    "expected_behavior": "HTML-escape markup and quote characters.",
+    "tests": [
+      "Parse and compile Python syntax without execution",
+      "HTML-escape markup and quote characters."
+    ],
+    "criteria": [
+      "Valid Python syntax",
+      "HTML-escape markup and quote characters."
+    ],
+    "source": "Original Astrix research fixture",
+    "license": "CC0-1.0",
+    "version": 1,
+    "fixtures": [
+      "from html import escape\ndef text_html(value):\n    return escape(value, quote=True)"
+    ]
+  },
+  {
+    "id": "module-boundary",
+    "category": "multi_file",
+    "difficulty": "easy",
+    "language": "python",
+    "description": "Draft the consumer module of a two-module project.",
+    "input": "A sibling math_helpers module exporting double.",
+    "expected_behavior": "Import double and use it to implement quadruple.",
+    "tests": [
+      "Parse and compile Python syntax without execution",
+      "Import double and use it to implement quadruple."
+    ],
+    "criteria": [
+      "Valid Python syntax",
+      "Import double and use it to implement quadruple."
+    ],
+    "source": "Original Astrix research fixture",
+    "license": "CC0-1.0",
+    "version": 1,
+    "fixtures": [
+      "from .math_helpers import double\ndef quadruple(value):\n    return double(double(value))"
+    ]
+  }
+]

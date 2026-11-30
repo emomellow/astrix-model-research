@@ -1,0 +1,8 @@
+repair_iterations: 3
+budget:
+  currency: USD
+  total_experiment_budget: 50.0
+  max_single_experiment_cost: 5.0
+  max_single_request_cost: 0.10
+  require_live_inference_confirmation: true
+  live_inference_enabled: false
