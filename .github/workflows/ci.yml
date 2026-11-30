@@ -34,7 +34,6 @@ jobs:
       contents: read
     env:
       ASTRIX_REQUIRE_DOCKER: '1'
-      ASTRIX_SANDBOX_REPORT_DIR: ${{ runner.temp }}/astrix-sandbox-report
       AWS_EC2_METADATA_DISABLED: 'true'
       PYTEST_ADDOPTS: ''
     steps:
@@ -48,6 +47,8 @@ jobs:
       - name: Record Docker capability and prepare the pinned image
         shell: bash
         run: |
+          export ASTRIX_SANDBOX_REPORT_DIR="$RUNNER_TEMP/astrix-sandbox-report"
+          printf 'ASTRIX_SANDBOX_REPORT_DIR=%s\n' "$ASTRIX_SANDBOX_REPORT_DIR" >> "$GITHUB_ENV"
           mkdir -p "$ASTRIX_SANDBOX_REPORT_DIR"
           docker --host=unix:///var/run/docker.sock info --format '{{json .}}' |
             jq '{OSType, CgroupVersion, MemoryLimit, CpuCfsQuota, PidsLimit, SwapLimit, SecurityOptions, ServerVersion}' |
