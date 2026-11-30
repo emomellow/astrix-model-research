@@ -221,3 +221,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local research output and credentials
+.env.*
+!.env.example
+artifacts/*
+!artifacts/.gitkeep

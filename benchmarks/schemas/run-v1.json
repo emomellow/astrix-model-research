@@ -1,0 +1,289 @@
+{
+  "$defs": {
+    "CostEstimate": {
+      "additionalProperties": false,
+      "properties": {
+        "amount": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Amount"
+        },
+        "currency": {
+          "const": "USD",
+          "default": "USD",
+          "title": "Currency",
+          "type": "string"
+        }
+      },
+      "required": [
+        "amount"
+      ],
+      "title": "CostEstimate",
+      "type": "object"
+    },
+    "Diagnostic": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "severity": {
+          "$ref": "#/$defs/DiagnosticSeverity"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "line": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Line"
+        },
+        "column": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Column"
+        }
+      },
+      "required": [
+        "code",
+        "severity",
+        "message"
+      ],
+      "title": "Diagnostic",
+      "type": "object"
+    },
+    "DiagnosticSeverity": {
+      "enum": [
+        "error",
+        "warning"
+      ],
+      "title": "DiagnosticSeverity",
+      "type": "string"
+    },
+    "Iteration": {
+      "additionalProperties": false,
+      "properties": {
+        "response": {
+          "$ref": "#/$defs/ModelResponse"
+        },
+        "verification": {
+          "$ref": "#/$defs/VerificationResult"
+        },
+        "estimated_cost": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CostEstimate"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "response",
+        "verification"
+      ],
+      "title": "Iteration",
+      "type": "object"
+    },
+    "ModelResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "usage": {
+          "$ref": "#/$defs/TokenUsage"
+        },
+        "latency_seconds": {
+          "minimum": 0,
+          "title": "Latency Seconds",
+          "type": "number"
+        },
+        "stop_reason": {
+          "title": "Stop Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "usage",
+        "latency_seconds",
+        "stop_reason"
+      ],
+      "title": "ModelResponse",
+      "type": "object"
+    },
+    "RepairResult": {
+      "additionalProperties": false,
+      "properties": {
+        "iterations": {
+          "items": {
+            "$ref": "#/$defs/Iteration"
+          },
+          "maxItems": 6,
+          "minItems": 1,
+          "title": "Iterations",
+          "type": "array"
+        },
+        "stop_reason": {
+          "title": "Stop Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "iterations",
+        "stop_reason"
+      ],
+      "title": "RepairResult",
+      "type": "object"
+    },
+    "TaskResult": {
+      "additionalProperties": false,
+      "properties": {
+        "task_id": {
+          "title": "Task Id",
+          "type": "string"
+        },
+        "task_version": {
+          "title": "Task Version",
+          "type": "integer"
+        },
+        "repair": {
+          "$ref": "#/$defs/RepairResult"
+        }
+      },
+      "required": [
+        "task_id",
+        "task_version",
+        "repair"
+      ],
+      "title": "TaskResult",
+      "type": "object"
+    },
+    "TokenUsage": {
+      "additionalProperties": false,
+      "properties": {
+        "input_tokens": {
+          "minimum": 0,
+          "title": "Input Tokens",
+          "type": "integer"
+        },
+        "output_tokens": {
+          "minimum": 0,
+          "title": "Output Tokens",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "input_tokens",
+        "output_tokens"
+      ],
+      "title": "TokenUsage",
+      "type": "object"
+    },
+    "VerificationResult": {
+      "additionalProperties": false,
+      "properties": {
+        "valid": {
+          "title": "Valid",
+          "type": "boolean"
+        },
+        "diagnostics": {
+          "items": {
+            "$ref": "#/$defs/Diagnostic"
+          },
+          "title": "Diagnostics",
+          "type": "array"
+        }
+      },
+      "required": [
+        "valid",
+        "diagnostics"
+      ],
+      "title": "VerificationResult",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "id": {
+      "title": "Id",
+      "type": "string"
+    },
+    "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    },
+    "task_sha256": {
+      "title": "Task Sha256",
+      "type": "string"
+    },
+    "provider": {
+      "const": "mock",
+      "default": "mock",
+      "title": "Provider",
+      "type": "string"
+    },
+    "model_id": {
+      "const": "mock-fixtures-v1",
+      "default": "mock-fixtures-v1",
+      "title": "Model Id",
+      "type": "string"
+    },
+    "max_repairs": {
+      "title": "Max Repairs",
+      "type": "integer"
+    },
+    "results": {
+      "items": {
+        "$ref": "#/$defs/TaskResult"
+      },
+      "minItems": 1,
+      "title": "Results",
+      "type": "array"
+    }
+  },
+  "required": [
+    "id",
+    "created_at",
+    "task_sha256",
+    "max_repairs",
+    "results"
+  ],
+  "title": "BenchmarkRun",
+  "type": "object"
+}
