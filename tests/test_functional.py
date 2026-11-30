@@ -1,5 +1,4 @@
 import json
-import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -128,6 +127,7 @@ def test_docker_policy(monkeypatch: pytest.MonkeyPatch) -> None:
         return json.dumps(
             {
                 "OSType": "linux",
+                "CgroupVersion": "2",
                 "MemoryLimit": True,
                 "CpuCfsQuota": True,
                 "PidsLimit": True,
@@ -137,6 +137,7 @@ def test_docker_policy(monkeypatch: pytest.MonkeyPatch) -> None:
         ).encode()
 
     monkeypatch.setattr(ContainerExecutionBackend, "_inspect", staticmethod(inspect))
+    monkeypatch.setattr(ContainerExecutionBackend, "_probe", lambda *_: True)
     backend = ContainerExecutionBackend(IMAGE)
     assert backend.capabilities.isolated
     request = ExecutionRequest(source=SOURCE, entrypoint="f", args=[0])
@@ -315,23 +316,6 @@ def test_training_quality_and_contamination(tmp_path: Path) -> None:
             load_records(path, set(), set(), training=True)
 
 
-def test_local_docker_smoke() -> None:
-    image = os.environ.get("ASTRIX_TEST_SANDBOX_IMAGE")
-    if not image:
-        pytest.skip("Set ASTRIX_TEST_SANDBOX_IMAGE to a trusted local Python image ID.")
-    backend = ContainerExecutionBackend(image)
-    if not backend.capabilities.available:
-        pytest.skip(
-            "Docker does not provide required Linux isolation and cgroup controls."
-        )
-    verifier = FunctionalVerifier(backend, "f", CASES)
-    result = verifier.verify(VerificationRequest(source=SOURCE))
-    assert result.valid and result.isolated_execution
-    assert verifier.verify(VerificationRequest(source="def f(x): return x")).status == (
-        ExecutionStatus.FUNCTIONAL_ERROR
-    )
-
-
 @pytest.mark.parametrize(
     ("state", "process_status", "output", "expected"),
     [
@@ -346,6 +330,12 @@ def test_local_docker_smoke() -> None:
             ExecutionStatus.RESOURCE_LIMIT,
         ),
         ({"ExitCode": 1}, 1, b"", ExecutionStatus.FUNCTIONAL_ERROR),
+        (
+            {"ExitCode": 78},
+            78,
+            b"ASTRIX_ISOLATION_UNAVAILABLE",
+            ExecutionStatus.SANDBOX_UNAVAILABLE,
+        ),
         ({"ExitCode": 0}, 125, b"", ExecutionStatus.INFRASTRUCTURE_ERROR),
     ],
 )
@@ -365,7 +355,7 @@ def test_docker_transport(
     def inspect(command: list[str], *args: str) -> bytes:
         if args[0] == "info":
             return (
-                b'{"OSType":"linux","MemoryLimit":true,"CpuCfsQuota":true,'
+                b'{"OSType":"linux","CgroupVersion":"2","MemoryLimit":true,"CpuCfsQuota":true,'
                 b'"PidsLimit":true,"SwapLimit":true,"SecurityOptions":["name=seccomp"]}'
             )
         if args[0] == "image":
@@ -375,7 +365,7 @@ def test_docker_transport(
     def popen(
         command: list[str], *, stdin: BinaryIO, stdout: int, stderr: int
     ) -> subprocess.Popen[bytes]:
-        assert "run" in command
+        assert command[-4:-1] == ["start", "--attach", "--interactive"]
         # Static test child stands in for Docker's attach stream. It ignores stdin.
         return real_popen(
             [
@@ -398,6 +388,7 @@ def test_docker_transport(
         return subprocess.CompletedProcess(command, 0, b"", b"")
 
     monkeypatch.setattr(ContainerExecutionBackend, "_inspect", staticmethod(inspect))
+    monkeypatch.setattr(ContainerExecutionBackend, "_probe", lambda *_: True)
     backend = ContainerExecutionBackend(IMAGE)
     monkeypatch.setattr(subprocess, "Popen", popen)
     monkeypatch.setattr(subprocess, "run", remove)

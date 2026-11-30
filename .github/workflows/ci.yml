@@ -24,3 +24,54 @@ jobs:
       - run: mypy src tests
       - run: pytest --cov=astrix_research --cov-report=term-missing
       - run: python -m build
+
+  sandbox-integration:
+    # A single hosted job per PR update, including draft PRs, avoids duplicate push runs.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      ASTRIX_REQUIRE_DOCKER: '1'
+      ASTRIX_SANDBOX_REPORT_DIR: ${{ runner.temp }}/astrix-sandbox-report
+      AWS_EC2_METADATA_DISABLED: 'true'
+      PYTEST_ADDOPTS: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Record Docker capability and prepare the pinned image
+        shell: bash
+        run: |
+          mkdir -p "$ASTRIX_SANDBOX_REPORT_DIR"
+          docker --host=unix:///var/run/docker.sock info --format '{{json .}}' |
+            jq '{OSType, CgroupVersion, MemoryLimit, CpuCfsQuota, PidsLimit, SwapLimit, SecurityOptions, ServerVersion}' |
+            tee "$ASTRIX_SANDBOX_REPORT_DIR/docker-capabilities.json"
+          jq -e '.OSType == "linux" and .CgroupVersion == "2" and .MemoryLimit
+                 and .CpuCfsQuota and .PidsLimit and .SwapLimit
+                 and any(.SecurityOptions[]; contains("seccomp"))' \
+            "$ASTRIX_SANDBOX_REPORT_DIR/docker-capabilities.json"
+          image='python@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7'
+          docker --host=unix:///var/run/docker.sock pull "$image"
+          image_id=$(docker --host=unix:///var/run/docker.sock image inspect --format '{{.Id}}' "$image")
+          printf 'ASTRIX_TEST_SANDBOX_IMAGE=%s\n' "$image_id" >> "$GITHUB_ENV"
+      - name: Install the package and test runner
+        run: python -m pip install -e '.[dev]'
+      - name: Enforce sandbox limits and evaluate the reference pilot
+        shell: bash
+        run: |
+          pytest -q -rs tests/test_sandbox_integration.py \
+            --junitxml="$ASTRIX_SANDBOX_REPORT_DIR/junit.xml" |
+            tee "$ASTRIX_SANDBOX_REPORT_DIR/pytest.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sandbox-integration-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/astrix-sandbox-report/
+          retention-days: 7
+          if-no-files-found: warn

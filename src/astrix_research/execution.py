@@ -83,8 +83,40 @@ class MockExecutionBackend:
 
 # Trusted bootstrap. The candidate receives its own source and one input.
 # Expected values and the other test cases are never passed to the runtime.
-BOOTSTRAP = """import json, sys
+ISOLATION_FAILURE = b"ASTRIX_ISOLATION_UNAVAILABLE"
+BOOTSTRAP = """import json, os, sys
 from pathlib import Path
+
+def verify_isolation(memory):
+    root = Path('/sys/fs/cgroup')
+    quota, period = map(int, (root / 'cpu.max').read_text().split())
+    if period <= 0 or quota * 2 != period:
+        raise ValueError('CPU quota')
+    for name, value in (('memory.max', memory), ('memory.swap.max', 0), ('pids.max', 16)):
+        if int((root / name).read_text()) != value:
+            raise ValueError(name)
+    if {device.name for device in Path('/sys/class/net').iterdir()} != {'lo'}:
+        raise ValueError('network namespace')
+    status = dict(line.split(':', 1) for line in Path('/proc/self/status').read_text().splitlines())
+    if (os.getuid(), os.geteuid(), os.getgid(), os.getegid()) != (65534,) * 4:
+        raise ValueError('user')
+    if not (os.statvfs('/').f_flag & os.ST_RDONLY):
+        raise ValueError('root filesystem')
+    scratch_flags = os.statvfs('/scratch').f_flag
+    scratch_required = os.ST_NOEXEC | os.ST_NOSUID | os.ST_NODEV
+    if scratch_flags & scratch_required != scratch_required or scratch_flags & os.ST_RDONLY:
+        raise ValueError('scratch mount')
+    if any(int(status[name], 16) for name in ('CapEff', 'CapPrm', 'CapBnd', 'CapAmb')):
+        raise ValueError('capabilities')
+    if status['NoNewPrivs'].strip() != '1' or status['Seccomp'].strip() != '2':
+        raise ValueError('process restrictions')
+
+try:
+    verify_isolation(int(sys.argv[1]))
+except (OSError, ValueError, KeyError):
+    print('ASTRIX_ISOLATION_UNAVAILABLE', flush=True)
+    sys.exit(78)
+
 request = json.load(sys.stdin)
 for name, source in request['modules'].items():
     if not name.isascii() or not name.isidentifier():
@@ -113,9 +145,18 @@ class ContainerExecutionBackend:
                 info = json.loads(
                     self._inspect(command, "info", "--format", "{{json .}}")
                 )
-                if info["OSType"] != "linux" or not all(
-                    info.get(key) is True
-                    for key in ("MemoryLimit", "CpuCfsQuota", "PidsLimit", "SwapLimit")
+                if (
+                    info.get("OSType") != "linux"
+                    or info.get("CgroupVersion") != "2"
+                    or not all(
+                        info.get(key) is True
+                        for key in (
+                            "MemoryLimit",
+                            "CpuCfsQuota",
+                            "PidsLimit",
+                            "SwapLimit",
+                        )
+                    )
                 ):
                     return
                 if not any(
@@ -136,9 +177,18 @@ class ContainerExecutionBackend:
             TypeError,
         ):
             return
+        if not self._probe(image):
+            return
         self.capabilities = SandboxCapabilities(
             backend="docker", available=True, isolated=True, image_id=image
         )
+
+    def _probe(self, image: str) -> bool:
+        request = ExecutionRequest(
+            source="def probe(): return True", entrypoint="probe", args=[]
+        )
+        result = self._execute(request, image)
+        return result.status == ExecutionStatus.SUCCESS and result.value is True
 
     def _command(self, config: str) -> list[str]:
         return ["docker", "--config", config, "--host", f"unix://{self.socket}"]
@@ -152,7 +202,7 @@ class ContainerExecutionBackend:
     def _run_args(self, request: ExecutionRequest, name: str, image: str) -> list[str]:
         memory = f"{request.limits.memory_mb}m"
         return [
-            "run",
+            "create",
             "--name",
             name,
             "--pull",
@@ -163,6 +213,8 @@ class ContainerExecutionBackend:
             "65534:65534",
             "--read-only",
             "--ipc",
+            "private",
+            "--cgroupns",
             "private",
             "--tmpfs",
             "/scratch:rw,noexec,nosuid,nodev,size=8m,mode=1777",
@@ -192,6 +244,7 @@ class ContainerExecutionBackend:
             "-B",
             "-c",
             BOOTSTRAP,
+            str(request.limits.memory_mb * 1024 * 1024),
         ]
 
     @staticmethod
@@ -216,12 +269,16 @@ class ContainerExecutionBackend:
     def _evaluate(
         self, request: ExecutionRequest, command: list[str], name: str, image: str
     ) -> JsonValue:
-        deadline = monotonic() + request.limits.timeout_seconds
+        started = monotonic()
+        self._inspect(command, *self._run_args(request, name, image))
+        deadline = started + request.limits.timeout_seconds
+        if monotonic() >= deadline:
+            raise SandboxError(ExecutionStatus.TIMEOUT)
         with TemporaryFile() as payload:
             payload.write(request.model_dump_json(exclude={"limits"}).encode())
             payload.seek(0)
             with subprocess.Popen(
-                [*command, *self._run_args(request, name, image)],
+                [*command, "start", "--attach", "--interactive", name],
                 stdin=payload,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
@@ -242,6 +299,8 @@ class ContainerExecutionBackend:
             raise SandboxError(ExecutionStatus.RESOURCE_LIMIT)
         if state.get("Error") or state.get("ExitCode") != status:
             raise SandboxError(ExecutionStatus.INFRASTRUCTURE_ERROR)
+        if status == 78 and output.strip() == ISOLATION_FAILURE:
+            raise SandboxError(ExecutionStatus.SANDBOX_UNAVAILABLE)
         if status:
             raise SandboxError(ExecutionStatus.FUNCTIONAL_ERROR)
         try:
@@ -255,6 +314,9 @@ class ContainerExecutionBackend:
         image = self.capabilities.image_id
         if not self.capabilities.isolated or image is None:
             return ExecutionResult(status=ExecutionStatus.SANDBOX_UNAVAILABLE)
+        return self._execute(request, image)
+
+    def _execute(self, request: ExecutionRequest, image: str) -> ExecutionResult:
         started = monotonic()
         name = f"astrix-{uuid4().hex}"
         value = None
