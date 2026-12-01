@@ -231,9 +231,27 @@ def load(path: Path) -> Journal:
 
 
 def revision() -> str:
-    return subprocess.check_output(
-        ["git", "rev-parse", "HEAD"], text=True, timeout=5
-    ).strip()
+    try:
+        root = subprocess.check_output(
+            ["git", "rev-parse", "--show-toplevel"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+        ).strip()
+        if not root or Path(root).resolve() != Path.cwd():
+            raise ValueError("Run evaluation from the root of the Git checkout.")
+        commit = subprocess.check_output(
+            ["git", "rev-parse", "--verify", "HEAD^{commit}"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+        ).strip()
+    except (OSError, subprocess.SubprocessError):
+        raise ValueError(
+            "Evaluation requires a Git checkout with commit metadata. "
+            "A GitHub ZIP has no .git directory. Follow docs/colab.md."
+        ) from None
+    return commit
 
 
 def tasks_for(journal: Journal) -> list[Task]:
