@@ -102,3 +102,27 @@ def test_tampering_and_unconfirmed_live(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="Confirm"):
         generate(path, state)
     assert not state.attempts
+
+
+def test_dispatch_batch_round_trip(tmp_path: Path) -> None:
+    import base64
+    import gzip
+
+    from astrix_research.live_evaluation import merge_results, split_for_dispatch
+
+    state = make_journal()
+    path = tmp_path / "run.jsonl"
+    generate(path, state)
+    batch_dir = tmp_path / "batches"
+    split_for_dispatch(state, batch_dir)
+    upload = next(batch_dir.glob("*.txt"))
+    path.write_bytes(gzip.decompress(base64.b64decode(upload.read_text())))
+    returned = load(path)
+    evaluate(returned, ScriptedBackend())
+    altered = returned.model_copy(deep=True)
+    altered.attempts[0].cost = None
+    with pytest.raises(ValueError, match="changes or duplicates"):
+        merge_results(state, [altered])
+    assert state.attempts[0].feedback is None
+    merge_results(state, [returned])
+    assert state.attempts[0].feedback is not None

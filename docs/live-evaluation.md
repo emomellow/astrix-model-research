@@ -8,7 +8,14 @@ Use `astrix-evaluate init artifacts/run.jsonl --count 1`, `--count 5` or `--coun
 
 ## GitHub Actions handoff
 
-The feature branch runs an offline Docker pilot. Once the workflow is available on the default branch, an authorized operator can dispatch it at the journal's source revision with the base64-encoded JSONL as `journal_base64`. Download the returned journal from the `paired-evaluation` artifact. GitHub limits dispatch inputs to 65,535 characters. Use the same commands and immutable image on a dedicated compatible worker for larger journals. Transfer only between authorized locations. Dispatch inputs can be visible through workflow metadata, so use the local worker route for sensitive or unpublished model output. The CI job uses no AWS credentials and grants only read access to the repository.
+The feature branch runs the five-task and full thirty-task offline Docker benchmarks. For an authorized manual handoff:
+
+1. In Colab, run `astrix-evaluate split artifacts/run.jsonl --report-dir artifacts/upload-round-1`. Each batch contains whole task histories, gzip-compressed and base64-encoded. No batch exceeds 60,000 characters.
+2. Once the workflow is available on the default branch, open **Actions → Paired sandbox evaluation → Run workflow**. Select a branch or tag pointing to the journal's exact source commit. Paste one batch into `journal_base64` per run.
+3. Download each run's `paired-evaluation` artifact. Extract the returned `journal.jsonl` into separate directories. Run `astrix-evaluate merge artifacts/run.jsonl --results artifacts/returned/*/journal.jsonl`. Merge verifies experiment identity and rejects changes to previously recorded inference or completed verification.
+4. Run `astrix-evaluate report artifacts/run.jsonl`. If the report is still in progress, inspect any failures, generate the next repair round with the same approval and budget ledger, then repeat with a fresh batch directory.
+
+Dispatch inputs can be visible in workflow metadata. Use them only for shareable candidates. For sensitive or unusually large candidates, transfer the journal to an authorized isolated worker at the same commit and invoke `astrix-evaluate evaluate` there. The GitHub job uses no AWS credentials and grants only repository read access.
 
 The JSONL has a versioned header, candidate and result rows, and a SHA-256 footer. The evaluator checks the source commit and benchmark digest before processing. The checksum detects corruption, and authenticated transfer and a trusted evaluator are required to establish provenance. Heuristic credential scanning is supplemental. Review candidates before transfer and never upload tokens or private source. Keep held-out result artifacts separate from model prompts. Only allowlisted diagnostic codes and counts enter repair prompts.
 
@@ -21,3 +28,8 @@ The JSONL has a versioned header, candidate and result rows, and a SHA-256 foote
 5. Transfer each candidate batch and return its evaluation journal before requesting another repair. Account-verification errors are recorded without retry. Review partial failures before authorizing a new experiment.
 
 No model weights change. Mock results validate the harness. Vanilla measures initial responses, whereas Enhanced measures the system after bounded repairs. Absolute improvement is a fraction of paired tasks and relative improvement is null when the paired Vanilla baseline is zero. Metrics exclude unavailable infrastructure outcomes and report missing observations as null. The reports attribute initial tokens and cost to both modes for comparison, while the actual experiment requests that response only once.
+
+
+## User-reported first Bedrock smoke request
+
+The project operator reports a successful Converse call to `qwen.qwen3-coder-next` in `eu-west-2`. The call returned a Python primality-check function in 3.15 seconds, used 28 input and 512 output tokens, and ended with `max_tokens`. The reported estimated cost was USD 0.00097416. This is a connectivity observation. Independent correctness, account-wide access, and comparative performance were not measured in that request. A `max_tokens` response may be incomplete and still needs normal verification. Regional prices require separate verification before a live evaluation.

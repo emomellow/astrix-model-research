@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       journal_base64:
-        description: Base64 of a small Astrix JSONL journal from a trusted operator
+        description: Base64 gzip batch produced by astrix-evaluate split
         required: true
         type: string
 
@@ -41,21 +41,37 @@ jobs:
           journal="$out/journal.jsonl"
           if [[ "$EVENT" == workflow_dispatch ]]; then
             incoming=$(mktemp)
-            printf '%s' "$JOURNAL_B64" | base64 --decode > "$incoming"
+            python - "$incoming" <<'PYCODE'
+          import base64, gzip, io, os, sys
+          from pathlib import Path
+          payload = base64.b64decode(os.environ["JOURNAL_B64"], validate=True)
+          with gzip.GzipFile(fileobj=io.BytesIO(payload)) as stream:
+              data = stream.read(24_000_100)
+          if len(data) == 24_000_100:
+              raise SystemExit("Expanded journal exceeds the size limit.")
+          Path(sys.argv[1]).write_bytes(data)
+          PYCODE
             unset JOURNAL_B64
             astrix-evaluate evaluate "$incoming" --image "$ASTRIX_IMAGE"
             mv "$incoming" "$journal"
           else
-            astrix-evaluate init "$journal" --count 5
-            astrix-evaluate generate "$journal"
-            astrix-evaluate evaluate "$journal" --image "$ASTRIX_IMAGE"
-            astrix-evaluate generate "$journal"
-            astrix-evaluate evaluate "$journal" --image "$ASTRIX_IMAGE"
+            for count in 5 30; do
+              report="$out/$count"
+              mkdir -p "$report"
+              journal="$report/journal.jsonl"
+              astrix-evaluate init "$journal" --count "$count"
+              astrix-evaluate generate "$journal"
+              astrix-evaluate evaluate "$journal" --image "$ASTRIX_IMAGE"
+              astrix-evaluate generate "$journal"
+              astrix-evaluate evaluate "$journal" --image "$ASTRIX_IMAGE"
+              astrix-evaluate report "$journal" --report-dir "$report"
+              jq -e --argjson count "$count" '.status == "completed" and
+                .paired_tasks == $count and .vanilla.pass_at_1 == (($count - 1) / $count) and
+                .enhanced.functional_correctness == 1' "$report/comparison.json"
+            done
           fi
-          astrix-evaluate report "$journal" --report-dir "$out"
-          if [[ "$EVENT" == push ]]; then
-            jq -e '.status == "completed" and .paired_tasks == 5 and
-              .vanilla.pass_at_1 == 0.8 and .enhanced.functional_correctness == 1' "$out/comparison.json"
+          if [[ "$EVENT" == workflow_dispatch ]]; then
+            astrix-evaluate report "$journal" --report-dir "$out"
           fi
       - uses: actions/upload-artifact@v4
         if: always()

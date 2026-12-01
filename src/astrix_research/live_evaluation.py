@@ -1,7 +1,9 @@
 """Paired evaluation with a manual, integrity-checked inference/verification handoff."""
 
 import argparse
+import base64
 import csv
+import gzip
 import hashlib
 import itertools
 import json
@@ -74,7 +76,7 @@ def digest(value: bytes) -> str:
     return hashlib.sha256(value).hexdigest()
 
 
-def save(path: Path, journal: Journal) -> None:
+def encoded_journal(journal: Journal) -> bytes:
     lines = [journal.model_dump_json(exclude={"attempts"})]
     lines.extend(item.model_dump_json() for item in journal.attempts)
     body = ("\n".join(lines) + "\n").encode()
@@ -82,11 +84,92 @@ def save(path: Path, journal: Journal) -> None:
         raise ValueError(
             "Artifact exceeds size limit or contains a possible credential."
         )
+    return body + json.dumps({"sha256": digest(body)}).encode() + b"\n"
+
+
+def pack(journal: Journal) -> str:
+    return base64.b64encode(gzip.compress(encoded_journal(journal), mtime=0)).decode()
+
+
+def split_for_dispatch(journal: Journal, directory: Path, limit: int = 60_000) -> None:
+    tasks = tasks_for(journal)
+    directory.mkdir(parents=True, exist_ok=False)
+    current: list[Attempt] = []
+    batches = []
+    for task in tasks:
+        history = [item for item in journal.attempts if item.task == task.id]
+        if not history:
+            continue
+        if len(pack(Journal(plan=journal.plan, attempts=[*current, *history]))) > limit:
+            if (
+                not current
+                or len(pack(Journal(plan=journal.plan, attempts=history))) > limit
+            ):
+                raise ValueError(
+                    "A task exceeds the dispatch limit. Use a dedicated sandbox worker."
+                )
+            batches.append(current)
+            current = []
+        current.extend(history)
+    if current:
+        batches.append(current)
+    for index, batch in enumerate(batches, 1):
+        (directory / f"batch-{index:02}.txt").write_text(
+            pack(Journal(plan=journal.plan, attempts=batch)), encoding="ascii"
+        )
+
+
+def merge_results(journal: Journal, returned: list[Journal]) -> None:
+    tasks_for(journal)
+    updates: dict[tuple[str, int], Attempt] = {}
+    originals = {(item.task, item.index): item for item in journal.attempts}
+    for shard in returned:
+        tasks_for(shard)
+        if journal.plan != shard.plan:
+            raise ValueError("Returned batch belongs to a different experiment.")
+        for item in shard.attempts:
+            key = (item.task, item.index)
+            original = originals.get(key)
+            if (
+                original is None
+                or key in updates
+                or original.model_dump(exclude={"feedback", "held_out"})
+                != item.model_dump(exclude={"feedback", "held_out"})
+            ):
+                raise ValueError(
+                    "Returned batch changes or duplicates an inference attempt."
+                )
+            for previous, result in (
+                (original.feedback, item.feedback),
+                (original.held_out, item.held_out),
+            ):
+                if (
+                    previous is not None
+                    and previous.status not in UNKNOWN
+                    and previous != result
+                ):
+                    raise ValueError("Returned batch changes a completed verification.")
+                if (
+                    journal.plan.provider == "bedrock"
+                    and result is not None
+                    and result.cases
+                    and result.status not in UNKNOWN
+                    and not result.isolated_execution
+                ):
+                    raise ValueError(
+                        "Live functional results require an isolated evaluator."
+                    )
+            updates[key] = item
+    journal.attempts = [
+        updates.get((item.task, item.index), item) for item in journal.attempts
+    ]
+
+
+def save(path: Path, journal: Journal) -> None:
+    data = encoded_journal(journal)
     temporary = path.with_name(f".{uuid4().hex}.tmp")
     try:
-        temporary.write_bytes(
-            body + json.dumps({"sha256": digest(body)}).encode() + b"\n"
-        )
+        temporary.write_bytes(data)
         temporary.replace(path)
     finally:
         temporary.unlink(missing_ok=True)
@@ -509,7 +592,16 @@ def write_reports(directory: Path, report: dict[str, object]) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "operation", choices=["init", "estimate", "generate", "evaluate", "report"]
+        "operation",
+        choices=[
+            "init",
+            "estimate",
+            "generate",
+            "evaluate",
+            "report",
+            "split",
+            "merge",
+        ],
     )
     parser.add_argument("artifact", type=Path)
     parser.add_argument("--count", type=int, choices=list(CAPS), default=1)
@@ -520,6 +612,7 @@ def main() -> int:
     parser.add_argument("--region-verified", action="store_true")
     parser.add_argument("--image", default="")
     parser.add_argument("--report-dir", type=Path, default=Path("artifacts/comparison"))
+    parser.add_argument("--results", type=Path, nargs="+", default=[])
     args = parser.parse_args()
     try:
         if args.operation == "init":
@@ -576,6 +669,13 @@ def main() -> int:
             )
         elif args.operation == "evaluate":
             evaluate(state, ContainerExecutionBackend(args.image))
+            save(args.artifact, state)
+        elif args.operation == "split":
+            split_for_dispatch(state, args.report_dir)
+        elif args.operation == "merge":
+            if not args.results:
+                raise ValueError("Supply returned journals using --results.")
+            merge_results(state, [load(path) for path in args.results])
             save(args.artifact, state)
         else:
             write_reports(args.report_dir, comparison(state))
