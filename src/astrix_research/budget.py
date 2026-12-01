@@ -20,14 +20,37 @@ class BudgetLedger:
 
     def _connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self.path)
-        connection.execute(
-            "CREATE TABLE IF NOT EXISTS reservations "
-            "(experiment TEXT NOT NULL, day TEXT NOT NULL, usd TEXT NOT NULL)"
-        )
-        connection.execute(
-            "CREATE TABLE IF NOT EXISTS settlements "
-            "(reservation_id INTEGER PRIMARY KEY, actual_usd TEXT NOT NULL)"
-        )
+        try:
+            with connection:
+                connection.execute("BEGIN IMMEDIATE")
+                connection.execute(
+                    "CREATE TABLE IF NOT EXISTS reservations "
+                    "(id INTEGER PRIMARY KEY, experiment TEXT NOT NULL, day TEXT NOT NULL, usd TEXT NOT NULL)"
+                )
+                columns = {
+                    column[1]
+                    for column in connection.execute("PRAGMA table_info(reservations)")
+                }
+                if "id" not in columns:
+                    # Preserve existing settlement associations when upgrading the legacy ledger.
+                    connection.execute(
+                        "ALTER TABLE reservations RENAME TO legacy_reservations"
+                    )
+                    connection.execute(
+                        "CREATE TABLE reservations "
+                        "(id INTEGER PRIMARY KEY, experiment TEXT NOT NULL, day TEXT NOT NULL, usd TEXT NOT NULL)"
+                    )
+                    connection.execute(
+                        "INSERT INTO reservations SELECT rowid, experiment, day, usd FROM legacy_reservations"
+                    )
+                    connection.execute("DROP TABLE legacy_reservations")
+                connection.execute(
+                    "CREATE TABLE IF NOT EXISTS settlements "
+                    "(reservation_id INTEGER PRIMARY KEY, actual_usd TEXT NOT NULL)"
+                )
+        except BaseException:
+            connection.close()
+            raise
         return connection
 
     def reserve(self, experiment: str, amount: Decimal, *, confirmed: bool) -> int:
@@ -47,7 +70,7 @@ class BudgetLedger:
             db.execute("BEGIN IMMEDIATE")
             rows = db.execute(
                 "SELECT experiment, COALESCE(actual_usd, usd) FROM reservations "
-                "LEFT JOIN settlements ON reservation_id = reservations.rowid"
+                "LEFT JOIN settlements ON reservation_id = reservations.id"
             ).fetchall()
             total = sum((Decimal(cost) for _, cost in rows), Decimal(0))
             current = sum(
@@ -58,7 +81,7 @@ class BudgetLedger:
             if current + amount > self.config.max_single_experiment_cost:
                 raise BudgetExceeded("Experiment budget exceeded.")
             inserted = db.execute(
-                "INSERT INTO reservations VALUES (?, ?, ?)",
+                "INSERT INTO reservations (experiment, day, usd) VALUES (?, ?, ?)",
                 (experiment, datetime.now(UTC).date().isoformat(), str(amount)),
             )
 
@@ -72,7 +95,7 @@ class BudgetLedger:
             db.execute("BEGIN IMMEDIATE")
             if (
                 db.execute(
-                    "SELECT 1 FROM reservations WHERE rowid=?", (reservation_id,)
+                    "SELECT 1 FROM reservations WHERE id=?", (reservation_id,)
                 ).fetchone()
                 is None
             ):
@@ -98,7 +121,7 @@ class BudgetLedger:
             with closing(self._connect()) as db:
                 for day, value, actual in db.execute(
                     "SELECT day, usd, actual_usd FROM reservations "
-                    "LEFT JOIN settlements ON reservation_id = reservations.rowid"
+                    "LEFT JOIN settlements ON reservation_id = reservations.id"
                 ):
                     amount = Decimal(actual if actual is not None else value)
                     booked += amount
