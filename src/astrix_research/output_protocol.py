@@ -9,7 +9,7 @@ from .config import StrictModel
 from .verification import Diagnostic, DiagnosticSeverity
 
 MAX_SOURCE = 100_000
-FENCE = re.compile(r"[ \t]*(`{3,})([a-zA-Z0-9_-]*)[ \t]*")
+FENCE = re.compile(r"[ \t]*(`{3,}|~{3,})([a-zA-Z0-9_-]*)[ \t]*")
 INTERFACE_CODES = frozenset(
     {
         "missing_entrypoint",
@@ -61,13 +61,18 @@ def extract(raw: str, *, multi_file: bool) -> Extraction:
         for index, line in enumerate(lines)
         if (match := FENCE.fullmatch(line))
     ]
-    if not fences and not any(line.lstrip().startswith("```") for line in lines):
+    if not fences and not any(
+        line.lstrip().startswith(("```", "~~~")) for line in lines
+    ):
         return (
             _bundle(raw, "raw")
             if multi_file
             else Extraction(strategy="raw", source=raw)
         )
-    if len(fences) != 2 or sum(line.lstrip().startswith("```") for line in lines) != 2:
+    if (
+        len(fences) != 2
+        or sum(line.lstrip().startswith(("```", "~~~")) for line in lines) != 2
+    ):
         return reject("Return one unambiguous fenced source block.")
     (start, opening), (end, closing) = fences
     tags = {"", "json"} if multi_file else {"", "py", "python", "python3"}

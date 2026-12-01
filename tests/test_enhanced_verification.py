@@ -18,6 +18,7 @@ from astrix_research.live_evaluation import (
     evaluate,
     generate,
     load,
+    merge_results,
     pending,
     request_for,
     revision,
@@ -38,6 +39,7 @@ NESTED_CLOCK = "def create_clock_service(clock):\n    def read_clock(ticks): ret
     [
         "```python\nx = 1\n```\n```python\nx = 2\n```",
         "```python\nx = 1",
+        "```python\nx = 1\n```\n~~~python\nx = 2\n~~~",
         "```sh\necho hello\n```",
     ],
 )
@@ -132,7 +134,10 @@ def test_v2_same_initial_parser_gain_and_artifact_round_trip(tmp_path: Path) -> 
         ),
     )
     journal.attempts.append(attempt)
-    evaluate(journal, SandboxFixture())
+    returned = journal.model_copy(deep=True)
+    evaluate(returned, SandboxFixture())
+    merge_results(journal, [returned])
+    attempt = journal.attempts[0]
     assert attempt.feedback and attempt.feedback.valid
     assert attempt.raw_vanilla and not attempt.raw_vanilla.valid
     assert attempt.normalized_vanilla and attempt.normalized_vanilla.valid
