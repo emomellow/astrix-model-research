@@ -3,12 +3,15 @@
 import argparse
 import base64
 import csv
+import fcntl
 import gzip
 import hashlib
 import itertools
 import json
 import subprocess
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager, nullcontext
 from decimal import Decimal
 from pathlib import Path
 from typing import Literal
@@ -120,7 +123,7 @@ def split_for_dispatch(journal: Journal, directory: Path, limit: int = 60_000) -
 
 
 def merge_results(journal: Journal, returned: list[Journal]) -> None:
-    tasks_for(journal)
+    tasks = {task.id: task for task in tasks_for(journal)}
     updates: dict[tuple[str, int], Attempt] = {}
     originals = {(item.task, item.index): item for item in journal.attempts}
     for shard in returned:
@@ -139,10 +142,33 @@ def merge_results(journal: Journal, returned: list[Journal]) -> None:
                 raise ValueError(
                     "Returned batch changes or duplicates an inference attempt."
                 )
-            for previous, result in (
-                (original.feedback, item.feedback),
-                (original.held_out, item.held_out),
+            task = tasks[item.task]
+            for previous, result, expected in (
+                (original.feedback, item.feedback, task.cases[:-1]),
+                (original.held_out, item.held_out, task.cases[-1:]),
             ):
+                if result is not None and result.status not in UNKNOWN:
+                    case_ids = [case.id for case in result.cases]
+                    if (
+                        original.response is None
+                        or result.status is None
+                        or result.valid != (result.status == ExecutionStatus.SUCCESS)
+                        or (case_ids and case_ids != [case.id for case in expected])
+                        or (
+                            result.valid
+                            and (
+                                not case_ids
+                                or not all(
+                                    case.passed is True
+                                    and case.status == ExecutionStatus.SUCCESS
+                                    for case in result.cases
+                                )
+                            )
+                        )
+                    ):
+                        raise ValueError(
+                            "Returned verification does not match the planned cases."
+                        )
                 if (
                     previous is not None
                     and previous.status not in UNKNOWN
@@ -191,6 +217,14 @@ def load(path: Path) -> Journal:
     if journal.attempts:
         raise ValueError("Invalid artifact header.")
     journal.attempts = [Attempt.model_validate_json(line) for line in lines[1:-1]]
+    if any(
+        item.response is not None
+        and (len(item.response.text) > 100_000 or SECRET.search(item.response.text))
+        for item in journal.attempts
+    ):
+        raise ValueError(
+            "Artifact contains an oversized candidate or a possible credential."
+        )
     if len(journal.attempts) > 120:
         raise ValueError("Too many attempts.")
     return journal
@@ -449,11 +483,7 @@ def comparison(journal: Journal) -> dict[str, object]:
             and a.held_out.status not in UNKNOWN
             and b.held_out.status not in UNKNOWN
         ]
-        comparisons = [
-            (a, b)
-            for a, b in pairs
-            if a.valid and any(c.passed is not None for c in b.cases)
-        ]
+        comparisons = [(a, b) for a, b in pairs if a.valid]
         successes = sum(result.valid for result in results)
         responses = [
             attempt.response for attempt in spent if attempt.response is not None
@@ -589,6 +619,19 @@ def write_reports(directory: Path, report: dict[str, object]) -> None:
     )
 
 
+@contextmanager
+def journal_lock(path: Path) -> Iterator[None]:
+    lock = path.resolve().with_suffix(path.suffix + ".lock")
+    with lock.open("a") as stream:
+        try:
+            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError(
+                "Another operation is updating this experiment journal."
+            ) from None
+        yield
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -615,70 +658,72 @@ def main() -> int:
     parser.add_argument("--results", type=Path, nargs="+", default=[])
     args = parser.parse_args()
     try:
-        if args.operation == "init":
-            if args.artifact.exists():
-                raise ValueError("Artifact already exists.")
-            model = load_yaml(MODEL, ModelConfig)
-            _, sha = load_tasks(PILOT)
-            if args.provider == "bedrock" and args.model_version == "fixture-v2":
-                raise ValueError(
-                    "Record the Bedrock model revision or deployment identifier."
+        mutating = args.operation in {"init", "generate", "evaluate", "merge"}
+        with journal_lock(args.artifact) if mutating else nullcontext():
+            if args.operation == "init":
+                if args.artifact.exists():
+                    raise ValueError("Artifact already exists.")
+                model = load_yaml(MODEL, ModelConfig)
+                _, sha = load_tasks(PILOT)
+                if args.provider == "bedrock" and args.model_version == "fixture-v2":
+                    raise ValueError(
+                        "Record the Bedrock model revision or deployment identifier."
+                    )
+                state = Journal(
+                    plan=Plan(
+                        provider=args.provider,
+                        model=model.model_id
+                        if args.provider == "bedrock"
+                        else "mock-fixtures-v2",
+                        model_version=args.model_version,
+                        benchmark_sha256=sha,
+                        commit=revision(),
+                        count=args.count,
+                        input_bound=args.input_bound,
+                        config=InferenceConfig(
+                            temperature=model.temperature,
+                            max_output_tokens=model.max_output_tokens,
+                        ),
+                        model_config_sha256=digest(MODEL.read_bytes()),
+                    )
                 )
-            state = Journal(
-                plan=Plan(
-                    provider=args.provider,
-                    model=model.model_id
-                    if args.provider == "bedrock"
-                    else "mock-fixtures-v2",
-                    model_version=args.model_version,
-                    benchmark_sha256=sha,
-                    commit=revision(),
-                    count=args.count,
-                    input_bound=args.input_bound,
-                    config=InferenceConfig(
-                        temperature=model.temperature,
-                        max_output_tokens=model.max_output_tokens,
-                    ),
-                    model_config_sha256=digest(MODEL.read_bytes()),
+                save(args.artifact, state)
+            else:
+                state = load(args.artifact)
+            if args.operation in {"init", "estimate"}:
+                amount = (
+                    estimate(state.plan, load_yaml(MODEL, ModelConfig))
+                    if state.plan.provider == "bedrock"
+                    else Decimal(0)
                 )
-            )
-            save(args.artifact, state)
-        else:
-            state = load(args.artifact)
-        if args.operation in {"init", "estimate"}:
-            amount = (
-                estimate(state.plan, load_yaml(MODEL, ModelConfig))
-                if state.plan.provider == "bedrock"
-                else Decimal(0)
-            )
-            print(
-                json.dumps(
-                    {
-                        "experiment": state.plan.id,
-                        "estimated_upper_usd": str(amount),
-                        "cap_usd": str(CAPS[state.plan.count]),
-                    }
+                print(
+                    json.dumps(
+                        {
+                            "experiment": state.plan.id,
+                            "estimated_upper_usd": str(amount),
+                            "cap_usd": str(CAPS[state.plan.count]),
+                        }
+                    )
                 )
-            )
-        elif args.operation == "generate":
-            generate(
-                args.artifact,
-                state,
-                confirmation=args.confirm,
-                region_verified=args.region_verified,
-            )
-        elif args.operation == "evaluate":
-            evaluate(state, ContainerExecutionBackend(args.image))
-            save(args.artifact, state)
-        elif args.operation == "split":
-            split_for_dispatch(state, args.report_dir)
-        elif args.operation == "merge":
-            if not args.results:
-                raise ValueError("Supply returned journals using --results.")
-            merge_results(state, [load(path) for path in args.results])
-            save(args.artifact, state)
-        else:
-            write_reports(args.report_dir, comparison(state))
+            elif args.operation == "generate":
+                generate(
+                    args.artifact,
+                    state,
+                    confirmation=args.confirm,
+                    region_verified=args.region_verified,
+                )
+            elif args.operation == "evaluate":
+                evaluate(state, ContainerExecutionBackend(args.image))
+                save(args.artifact, state)
+            elif args.operation == "split":
+                split_for_dispatch(state, args.report_dir)
+            elif args.operation == "merge":
+                if not args.results:
+                    raise ValueError("Supply returned journals using --results.")
+                merge_results(state, [load(path) for path in args.results])
+                save(args.artifact, state)
+            else:
+                write_reports(args.report_dir, comparison(state))
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
         # Avoid printing Pydantic input values or upstream response contents.
         if type(exc) is ValueError:

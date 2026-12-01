@@ -126,3 +126,33 @@ def test_dispatch_batch_round_trip(tmp_path: Path) -> None:
     assert state.attempts[0].feedback is None
     merge_results(state, [returned])
     assert state.attempts[0].feedback is not None
+
+
+def test_experiment_journal_rejects_parallel_writers(tmp_path: Path) -> None:
+    from astrix_research.live_evaluation import journal_lock
+
+    path = tmp_path / "run.jsonl"
+    with (
+        journal_lock(path),
+        pytest.raises(ValueError, match="Another operation"),
+        journal_lock(path),
+    ):
+        pytest.fail("A second writer acquired the same journal.")
+
+
+def test_returned_success_requires_planned_cases(tmp_path: Path) -> None:
+    from astrix_research.live_evaluation import merge_results
+    from astrix_research.verification import VerificationResult
+
+    state = make_journal()
+    generate(tmp_path / "run.jsonl", state)
+    returned = state.model_copy(deep=True)
+    returned.attempts[0].held_out = VerificationResult(
+        valid=True,
+        diagnostics=[],
+        status=ExecutionStatus.SUCCESS,
+        isolated_execution=True,
+    )
+    with pytest.raises(ValueError, match="planned cases"):
+        merge_results(state, [returned])
+    assert state.attempts[0].held_out is None

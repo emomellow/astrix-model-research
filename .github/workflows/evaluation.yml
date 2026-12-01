@@ -77,5 +77,7 @@ jobs:
         if: always()
         with:
           name: paired-evaluation-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/astrix-evaluation
+          path: |
+            ${{ runner.temp }}/astrix-evaluation
+            !${{ runner.temp }}/astrix-evaluation/**/*.lock
           retention-days: 7
