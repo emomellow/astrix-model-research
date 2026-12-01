@@ -2,7 +2,10 @@ import ast
 from enum import StrEnum
 from typing import Protocol
 
+from pydantic import Field
+
 from .config import StrictModel
+from .execution import ExecutionStatus
 
 
 class DiagnosticSeverity(StrEnum):
@@ -23,9 +26,20 @@ class VerificationRequest(StrictModel):
     language: str = "python"
 
 
+class CaseResult(StrictModel):
+    id: str
+    status: ExecutionStatus
+    passed: bool | None
+    duration_seconds: float
+
+
 class VerificationResult(StrictModel):
     valid: bool
     diagnostics: list[Diagnostic]
+    status: ExecutionStatus | None = None
+    syntax_valid: bool | None = None
+    isolated_execution: bool = False
+    cases: list[CaseResult] = Field(default_factory=list)
 
 
 class VerificationEngine(Protocol):

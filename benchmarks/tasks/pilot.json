@@ -4,22 +4,46 @@
     "category": "code_generation",
     "difficulty": "easy",
     "language": "python",
-    "description": "Implement normalize_label(value).",
-    "input": "A string with whitespace.",
-    "expected_behavior": "Trim and lowercase the input.",
+    "description": "Trim and lowercase a label. Expose normalize_label as the callable.",
+    "input": "A string with optional surrounding whitespace.",
+    "expected_behavior": "Preserve internal whitespace and lowercase Unicode.",
     "tests": [
-      "Parse and compile Python syntax without execution",
-      "Trim and lowercase the input."
+      "Independent input/output cases",
+      "Python syntax check"
     ],
     "criteria": [
-      "Valid Python syntax",
-      "Trim and lowercase the input."
+      "Produce the required JSON-compatible result",
+      "Preserve internal whitespace and lowercase Unicode."
     ],
     "source": "Original Astrix research fixture",
     "license": "CC0-1.0",
-    "version": 1,
+    "version": 2,
     "fixtures": [
-      "def normalize_label(value):\n    return value.strip().lower()"
+      "def normalize_label(value): return value.strip().lower()"
+    ],
+    "entrypoint": "normalize_label",
+    "cases": [
+      {
+        "id": "case-1",
+        "args": [
+          "  HéLLo "
+        ],
+        "expected": "héllo"
+      },
+      {
+        "id": "case-2",
+        "args": [
+          " \t"
+        ],
+        "expected": ""
+      },
+      {
+        "id": "case-3",
+        "args": [
+          "a  B"
+        ],
+        "expected": "a  b"
+      }
     ]
   },
   {
@@ -27,46 +51,114 @@
     "category": "bug_fixing",
     "difficulty": "easy",
     "language": "python",
-    "description": "Fix an empty-input failure in total(values).",
-    "input": "A list of integers, possibly empty.",
-    "expected_behavior": "Return zero for an empty list and the sum otherwise.",
+    "description": "Fix total(values) for empty lists. Expose total as the callable.",
+    "input": "A list of integers.",
+    "expected_behavior": "Return the sum, with zero for empty.",
     "tests": [
-      "Parse and compile Python syntax without execution",
-      "Return zero for an empty list and the sum otherwise."
+      "Independent input/output cases",
+      "Python syntax check"
     ],
     "criteria": [
-      "Valid Python syntax",
-      "Return zero for an empty list and the sum otherwise."
+      "Produce the required JSON-compatible result",
+      "Return the sum, with zero for empty."
     ],
     "source": "Original Astrix research fixture",
     "license": "CC0-1.0",
-    "version": 1,
+    "version": 2,
     "fixtures": [
       "def total(",
-      "def total(values):\n    return sum(values)"
+      "def total(values): return sum(values)"
+    ],
+    "entrypoint": "total",
+    "cases": [
+      {
+        "id": "case-1",
+        "args": [
+          []
+        ],
+        "expected": 0
+      },
+      {
+        "id": "case-2",
+        "args": [
+          [
+            2,
+            -5,
+            3
+          ]
+        ],
+        "expected": 0
+      },
+      {
+        "id": "case-3",
+        "args": [
+          [
+            -7
+          ]
+        ],
+        "expected": -7
+      }
     ]
   },
   {
     "id": "prefix-sums",
     "category": "algorithmic_reasoning",
-    "difficulty": "easy",
+    "difficulty": "medium",
     "language": "python",
-    "description": "Implement prefix_sums(values) in linear time.",
-    "input": "A list of integers.",
-    "expected_behavior": "Return running totals in input order without mutating the list.",
+    "description": "Compute running sums in linear time. Expose prefix_sums as the callable.",
+    "input": "A list of signed integers.",
+    "expected_behavior": "Return a list of prefix totals.",
     "tests": [
-      "Parse and compile Python syntax without execution",
-      "Return running totals in input order without mutating the list."
+      "Independent input/output cases",
+      "Python syntax check"
     ],
     "criteria": [
-      "Valid Python syntax",
-      "Return running totals in input order without mutating the list."
+      "Produce the required JSON-compatible result",
+      "Return a list of prefix totals."
     ],
     "source": "Original Astrix research fixture",
     "license": "CC0-1.0",
-    "version": 1,
+    "version": 2,
     "fixtures": [
-      "from itertools import accumulate\ndef prefix_sums(values):\n    return list(accumulate(values))"
+      "from itertools import accumulate\ndef prefix_sums(values): return list(accumulate(values))"
+    ],
+    "entrypoint": "prefix_sums",
+    "cases": [
+      {
+        "id": "case-1",
+        "args": [
+          []
+        ],
+        "expected": []
+      },
+      {
+        "id": "case-2",
+        "args": [
+          [
+            4,
+            -5,
+            3
+          ]
+        ],
+        "expected": [
+          4,
+          -1,
+          2
+        ]
+      },
+      {
+        "id": "case-3",
+        "args": [
+          [
+            0,
+            0
+          ]
+        ],
+        "expected": [
+          0,
+          0
+        ]
+      }
     ]
   },
   {
@@ -74,22 +166,64 @@
     "category": "architecture",
     "difficulty": "easy",
     "language": "python",
-    "description": "Define a service accepting an injected clock callable.",
-    "input": "A callable returning the current timestamp.",
-    "expected_behavior": "Store the callable and consult it for each timestamp request.",
+    "description": "Use an injected clock in a service and expose read_clock(ticks). Expose read_clock as the callable.",
+    "input": "Exactly two clock readings in order.",
+    "expected_behavior": "Call the injected clock separately for each reading and return both.",
     "tests": [
-      "Parse and compile Python syntax without execution",
-      "Store the callable and consult it for each timestamp request."
+      "Independent input/output cases",
+      "Python syntax check"
     ],
     "criteria": [
-      "Valid Python syntax",
-      "Store the callable and consult it for each timestamp request."
+      "Produce the required JSON-compatible result",
+      "Call the injected clock separately for each reading and return both."
     ],
     "source": "Original Astrix research fixture",
     "license": "CC0-1.0",
-    "version": 1,
+    "version": 2,
     "fixtures": [
-      "class ClockService:\n    def __init__(self, clock):\n        self.clock = clock\n    def now(self):\n        return self.clock()"
+      "class Service:\n    def __init__(self, clock): self.clock = clock\n    def now(self): return self.clock()\ndef read_clock(ticks):\n    service = Service(iter(ticks).__next__)\n    return [service.now(), service.now()]"
+    ],
+    "entrypoint": "read_clock",
+    "cases": [
+      {
+        "id": "case-1",
+        "args": [
+          [
+            3,
+            8
+          ]
+        ],
+        "expected": [
+          3,
+          8
+        ]
+      },
+      {
+        "id": "case-2",
+        "args": [
+          [
+            -2,
+            0
+          ]
+        ],
+        "expected": [
+          -2,
+          0
+        ]
+      },
+      {
+        "id": "case-3",
+        "args": [
+          [
+            7,
+            7
+          ]
+        ],
+        "expected": [
+          7,
+          7
+        ]
+      }
     ]
   },
   {
@@ -97,45 +231,1545 @@
     "category": "secure_code",
     "difficulty": "easy",
     "language": "python",
-    "description": "Implement text_html(value) for embedding text in HTML.",
-    "input": "Arbitrary text.",
-    "expected_behavior": "HTML-escape markup and quote characters.",
+    "description": "Escape text for HTML interpolation. Expose text_html as the callable.",
+    "input": "A string.",
+    "expected_behavior": "Escape ampersands, both quotes, and angle brackets using html.escape semantics.",
     "tests": [
-      "Parse and compile Python syntax without execution",
-      "HTML-escape markup and quote characters."
+      "Independent input/output cases",
+      "Python syntax check"
     ],
     "criteria": [
-      "Valid Python syntax",
-      "HTML-escape markup and quote characters."
+      "Produce the required JSON-compatible result",
+      "Escape ampersands, both quotes, and angle brackets using html.escape semantics."
     ],
     "source": "Original Astrix research fixture",
     "license": "CC0-1.0",
-    "version": 1,
+    "version": 2,
     "fixtures": [
-      "from html import escape\ndef text_html(value):\n    return escape(value, quote=True)"
+      "from html import escape\ndef text_html(value): return escape(value, quote=True)"
+    ],
+    "entrypoint": "text_html",
+    "cases": [
+      {
+        "id": "case-1",
+        "args": [
+          "<x> '&\""
+        ],
+        "expected": "&lt;x&gt; &#x27;&amp;&quot;"
+      },
+      {
+        "id": "case-2",
+        "args": [
+          "&amp;"
+        ],
+        "expected": "&amp;amp;"
+      },
+      {
+        "id": "case-3",
+        "args": [
+          ""
+        ],
+        "expected": ""
+      }
     ]
   },
   {
     "id": "module-boundary",
     "category": "multi_file",
-    "difficulty": "easy",
+    "difficulty": "medium",
     "language": "python",
-    "description": "Draft the consumer module of a two-module project.",
-    "input": "A sibling math_helpers module exporting double.",
-    "expected_behavior": "Import double and use it to implement quadruple.",
+    "description": "Implement a math_helpers module with double and use it from solution.quadruple. Expose quadruple as the callable.",
+    "input": "A signed integer.",
+    "expected_behavior": "Return four times the input.",
     "tests": [
-      "Parse and compile Python syntax without execution",
-      "Import double and use it to implement quadruple."
+      "Independent input/output cases",
+      "Python syntax check"
     ],
     "criteria": [
-      "Valid Python syntax",
-      "Import double and use it to implement quadruple."
+      "Produce the required JSON-compatible result",
+      "Return four times the input."
+    ],
+    "source": "Original Astrix research fixture",
+    "license": "CC0-1.0",
+    "version": 2,
+    "fixtures": [
+      "{\"solution\": \"from math_helpers import double\\ndef quadruple(value): return double(double(value))\", \"math_helpers\": \"def double(value): return value * 2\"}"
+    ],
+    "entrypoint": "quadruple",
+    "cases": [
+      {
+        "id": "case-1",
+        "args": [
+          0
+        ],
+        "expected": 0
+      },
+      {
+        "id": "case-2",
+        "args": [
+          -3
+        ],
+        "expected": -12
+      },
+      {
+        "id": "case-3",
+        "args": [
+          1152921504606846976
+        ],
+        "expected": 4611686018427387904
+      }
+    ]
+  },
+  {
+    "id": "stable-unique",
+    "category": "code_generation",
+    "difficulty": "easy",
+    "language": "python",
+    "description": "Deduplicate strings. Expose stable_unique as the callable.",
+    "input": "A list of strings.",
+    "expected_behavior": "Keep only the first occurrence and preserve order.",
+    "tests": [
+      "Independent input/output cases",
+      "Python syntax check"
+    ],
+    "criteria": [
+      "Produce the required JSON-compatible result",
+      "Keep only the first occurrence and preserve order."
     ],
     "source": "Original Astrix research fixture",
     "license": "CC0-1.0",
     "version": 1,
     "fixtures": [
-      "from .math_helpers import double\ndef quadruple(value):\n    return double(double(value))"
+      "def stable_unique(items): return list(dict.fromkeys(items))"
+    ],
+    "entrypoint": "stable_unique",
+    "cases": [
+      {
+        "id": "case-1",
+        "args": [
+          [
+            "B",
+            "a",
+            "B",
+            "b",
+            "a"
+          ]
+        ],
+        "expected": [
+          "B",
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": "case-2",
+        "args": [
+          []
+        ],
+        "expected": []
+      },
+      {
+        "id": "case-3",
+        "args": [
+          [
+            "",
+            ""
+          ]
+        ],
+        "expected": [
+          ""
+        ]
+      }
+    ]
+  },
+  {
+    "id": "run-length",
+    "category": "code_generation",
+    "difficulty": "easy",
+    "language": "python",
+    "description": "Encode consecutive runs in a string. Expose encode_runs as the callable.",
+    "input": "A string of Unicode characters.",
+    "expected_behavior": "Return [character, count] pairs for each consecutive run.",
+    "tests": [
+      "Independent input/output cases",
+      "Python syntax check"
+    ],
+    "criteria": [
+      "Produce the required JSON-compatible result",
+      "Return [character, count] pairs for each consecutive run."
+    ],
+    "source": "Original Astrix research fixture",
+    "license": "CC0-1.0",
+    "version": 1,
+    "fixtures": [
+      "from itertools import groupby\ndef encode_runs(text): return [[char, sum(1 for _ in group)] for char, group in groupby(text)]"
+    ],
+    "entrypoint": "encode_runs",
+    "cases": [
+      {
+        "id": "case-1",
+        "args": [
+          "aaββa"
+        ],
+        "expected": [
+          [
+            "a",
+            2
+          ],
+          [
+            "β",
+            2
+          ],
+          [
+            "a",
+            1
+          ]
+        ]
+      },
+      {
+        "id": "case-2",
+        "args": [
+          ""
+        ],
+        "expected": []
+      },
+      {
+        "id": "case-3",
+        "args": [
+          "aaaa"
+        ],
+        "expected": [
+          [
+            "a",
+            4
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "merge-counts",
+    "category": "code_generation",
+    "difficulty": "easy",
+    "language": "python",
+    "description": "Merge two counters. Expose merge_counts as the callable.",
+    "input": "Two objects mapping strings to signed integers.",
+    "expected_behavior": "Sum matching keys and omit zero totals.",
+    "tests": [
+      "Independent input/output cases",
+      "Python syntax check"
+    ],
+    "criteria": [
+      "Produce the required JSON-compatible result",
+      "Sum matching keys and omit zero totals."
+    ],
+    "source": "Original Astrix research fixture",
+    "license": "CC0-1.0",
+    "version": 1,
+    "fixtures": [
+      "def merge_counts(a,b): return {k: a.get(k,0)+b.get(k,0) for k in a.keys()|b.keys() if a.get(k,0)+b.get(k,0)}"
+    ],
+    "entrypoint": "merge_counts",
+    "cases": [
+      {
+        "id": "case-1",
+        "args": [
+          {
+            "a": 3,
+            "b": -1
+          },
+          {
+            "a": -3,
+            "c": 2
+          }
+        ],
+        "expected": {
+          "b": -1,
+          "c": 2
+        }
+      },
+      {
+        "id": "case-2",
+        "args": [
+          {},
+          {}
+        ],
+        "expected": {}
+      },
+      {
+        "id": "case-3",
+        "args": [
+          {},
+          {
+            "a": 0
+          }
+        ],
+        "expected": {}
+      }
+    ]
+  },
+  {
+    "id": "ceil-pages",
+    "category": "bug_fixing",
+    "difficulty": "easy",
+    "language": "python",
+    "description": "Correct a pagination off-by-one bug. Expose pages as the callable.",
+    "input": "A nonnegative total and a positive page size.",
+    "expected_behavior": "Return the minimum pages needed, including zero for empty.",
+    "tests": [
+      "Independent input/output cases",
+      "Python syntax check"
+    ],
+    "criteria": [
+      "Produce the required JSON-compatible result",
+      "Return the minimum pages needed, including zero for empty."
+    ],
+    "source": "Original Astrix research fixture",
+    "license": "CC0-1.0",
+    "version": 1,
+    "fixtures": [
+      "def pages(total,size): return (total+size-1)//size"
+    ],
+    "entrypoint": "pages",
+    "cases": [
+      {
+        "id": "case-1",
+        "args": [
+          0,
+          10
+        ],
+        "expected": 0
+      },
+      {
+        "id": "case-2",
+        "args": [
+          10,
+          10
+        ],
+        "expected": 1
+      },
+      {
+        "id": "case-3",
+        "args": [
+          11,
+          10
+        ],
+        "expected": 2
+      }
+    ]
+  },
+  {
+    "id": "last-index",
+    "category": "bug_fixing",
+    "difficulty": "easy",
+    "language": "python",
+    "description": "Fix index lookup to return the last match. Expose last_index as the callable.",
+    "input": "A list of integers and a target.",
+    "expected_behavior": "Return the zero-based last index or -1.",
+    "tests": [
+      "Independent input/output cases",
+      "Python syntax check"
+    ],
+    "criteria": [
+      "Produce the required JSON-compatible result",
+      "Return the zero-based last index or -1."
+    ],
+    "source": "Original Astrix research fixture",
+    "license": "CC0-1.0",
+    "version": 1,
+    "fixtures": [
+      "def last_index(values,target): return next((i for i in range(len(values)-1,-1,-1) if values[i]==target),-1)"
+    ],
+    "entrypoint": "last_index",
+    "cases": [
+      {
+        "id": "case-1",
+        "args": [
+          [
+            1,
+            2,
+            1
+          ],
+          1
+        ],
+        "expected": 2
+      },
+      {
+        "id": "case-2",
+        "args": [
+          [],
+          1
+        ],
+        "expected": -1
+      },
+      {
+        "id": "case-3",
+        "args": [
+          [
+            2,
+            3
+          ],
+          1
+        ],
+        "expected": -1
+      }
+    ]
+  },
+  {
+    "id": "inclusive-clamp",
+    "category": "bug_fixing",
+    "difficulty": "easy",
+    "language": "python",
+    "description": "Fix clamping when bounds are supplied in reverse order. Expose clamp as the callable.",
+    "input": "A value and two signed integer endpoints.",
+    "expected_behavior": "Clamp to the inclusive interval formed by the endpoints.",
+    "tests": [
+      "Independent input/output cases",
+      "Python syntax check"
+    ],
+    "criteria": [
+      "Produce the required JSON-compatible result",
+      "Clamp to the inclusive interval formed by the endpoints."
+    ],
+    "source": "Original Astrix research fixture",
+    "license": "CC0-1.0",
+    "version": 1,
+    "fixtures": [
+      "def clamp(value,a,b): return min(max(value,min(a,b)),max(a,b))"
+    ],
+    "entrypoint": "clamp",
+    "cases": [
+      {
+        "id": "case-1",
+        "args": [
+          7,
+          5,
+          0
+        ],
+        "expected": 5
+      },
+      {
+        "id": "case-2",
+        "args": [
+          -1,
+          5,
+          0
+        ],
+        "expected": 0
+      },
+      {
+        "id": "case-3",
+        "args": [
+          8,
+          8,
+          8
+        ],
+        "expected": 8
+      }
+    ]
+  },
+  {
+    "id": "interval-union",
+    "category": "algorithmic_reasoning",
+    "difficulty": "medium",
+    "language": "python",
+    "description": "Merge unsorted closed intervals. Expose merge_intervals as the callable.",
+    "input": "A list of [start, end] integer pairs with start <= end.",
+    "expected_behavior": "Return sorted merged pairs. Merge shared endpoints, not gaps.",
+    "tests": [
+      "Independent input/output cases",
+      "Python syntax check"
+    ],
+    "criteria": [
+      "Produce the required JSON-compatible result",
+      "Return sorted merged pairs. Merge shared endpoints, not gaps."
+    ],
+    "source": "Original Astrix research fixture",
+    "license": "CC0-1.0",
+    "version": 1,
+    "fixtures": [
+      "def merge_intervals(intervals):\n    result=[]\n    for low, high in sorted(intervals):\n        if result and low <= result[-1][1]: result[-1][1]=max(high,result[-1][1])\n        else: result.append([low,high])\n    return result"
+    ],
+    "entrypoint": "merge_intervals",
+    "cases": [
+      {
+        "id": "case-1",
+        "args": [
+          [
+            [
+              5,
+              8
+            ],
+            [
+              1,
+              3
+            ],
+            [
+              3,
+              6
+            ],
+            [
+              10,
+              10
+            ]
+          ]
+        ],
+        "expected": [
+          [
+            1,
+            8
+          ],
+          [
+            10,
+            10
+          ]
+        ]
+      },
+      {
+        "id": "case-2",
+        "args": [
+          []
+        ],
+        "expected": []
+      },
+      {
+        "id": "case-3",
+        "args": [
+          [
+            [
+              1,
+              1
+            ],
+            [
+              2,
+              2
+            ]
+          ]
+        ],
+        "expected": [
+          [
+            1,
+            1
+          ],
+          [
+            2,
+            2
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shortest-distance",
+    "category": "algorithmic_reasoning",
+    "difficulty": "medium",
+    "language": "python",
+    "description": "Compute shortest hop count in a directed graph. Expose distance as the callable.",
+    "input": "An adjacency object, a start node, and a goal node.",
+    "expected_behavior": "Return 0 for identical endpoints and -1 for unreachable.",
+    "tests": [
+      "Independent input/output cases",
+      "Python syntax check"
+    ],
+    "criteria": [
+      "Produce the required JSON-compatible result",
+      "Return 0 for identical endpoints and -1 for unreachable."
+    ],
+    "source": "Original Astrix research fixture",
+    "license": "CC0-1.0",
+    "version": 1,
+    "fixtures": [
+      "from collections import deque\ndef distance(graph,start,goal):\n    todo=deque([(start,0)])\n    seen={start}\n    while todo:\n        node,n=todo.popleft()\n        if node==goal: return n\n        for other in graph.get(node,[]):\n            if other not in seen:\n                seen.add(other); todo.append((other,n+1))\n    return -1"
+    ],
+    "entrypoint": "distance",
+    "cases": [
+      {
+        "id": "case-1",
+        "args": [
+          {
+            "a": [
+              "b",
+              "c"
+            ],
+            "b": [
+              "a"
+            ],
+            "c": [
+              "d"
+            ]
+          },
+          "a",
+          "d"
+        ],
+        "expected": 2
+      },
+      {
+        "id": "case-2",
+        "args": [
+          {
+            "a": [
+              "b"
+            ],
+            "b": [
+              "a"
+            ]
+          },
+          "a",
+          "z"
+        ],
+        "expected": -1
+      },
+      {
+        "id": "case-3",
+        "args": [
+          {},
+          "x",
+          "x"
+        ],
+        "expected": 0
+      }
+    ]
+  },
+  {
+    "id": "balanced-delimiters",
+    "category": "algorithmic_reasoning",
+    "difficulty": "medium",
+    "language": "python",
+    "description": "Recognize balanced brackets. Expose balanced as the callable.",
+    "input": "A string containing arbitrary text.",
+    "expected_behavior": "Ignore non-brackets. Require correctly nested (), [] and {}.",
+    "tests": [
+      "Independent input/output cases",
+      "Python syntax check"
+    ],
+    "criteria": [
+      "Produce the required JSON-compatible result",
+      "Ignore non-brackets. Require correctly nested (), [] and {}."
+    ],
+    "source": "Original Astrix research fixture",
+    "license": "CC0-1.0",
+    "version": 1,
+    "fixtures": [
+      "def balanced(text):\n    pairs={')':'(',']':'[','}':'{'}\n    stack=[]\n    for char in text:\n        if char in pairs.values(): stack.append(char)\n        elif char in pairs and (not stack or stack.pop()!=pairs[char]): return False\n    return not stack"
+    ],
+    "entrypoint": "balanced",
+    "cases": [
+      {
+        "id": "case-1",
+        "args": [
+          "a([{}])"
+        ],
+        "expected": true
+      },
+      {
+        "id": "case-2",
+        "args": [
+          "([)]"
+        ],
+        "expected": false
+      },
+      {
+        "id": "case-3",
+        "args": [
+          "("
+        ],
+        "expected": false
+      },
+      {
+        "id": "case-4",
+        "args": [
+          ""
+        ],
+        "expected": true
+      }
+    ]
+  },
+  {
+    "id": "median-exact",
+    "category": "edge_cases",
+    "difficulty": "easy",
+    "language": "python",
+    "description": "Compute the median of an integer list. Expose median as the callable.",
+    "input": "A list of possibly negative integers.",
+    "expected_behavior": "Return null for empty, the middle integer for odd length, and a float mean for even length.",
+    "tests": [
+      "Independent input/output cases",
+      "Python syntax check"
+    ],
+    "criteria": [
+      "Produce the required JSON-compatible result",
+      "Return null for empty, the middle integer for odd length, and a float mean for even length."
+    ],
+    "source": "Original Astrix research fixture",
+    "license": "CC0-1.0",
+    "version": 1,
+    "fixtures": [
+      "def median(values):\n    values=sorted(values); n=len(values)\n    if not n: return None\n    return values[n//2] if n%2 else (values[n//2-1]+values[n//2])/2"
+    ],
+    "entrypoint": "median",
+    "cases": [
+      {
+        "id": "case-1",
+        "args": [
+          []
+        ],
+        "expected": null
+      },
+      {
+        "id": "case-2",
+        "args": [
+          [
+            9,
+            -5
+          ]
+        ],
+        "expected": 2.0
+      },
+      {
+        "id": "case-3",
+        "args": [
+          [
+            3,
+            2,
+            -5
+          ]
+        ],
+        "expected": 2
+      }
+    ]
+  },
+  {
+    "id": "rotate-signed",
+    "category": "edge_cases",
+    "difficulty": "easy",
+    "language": "python",
+    "description": "Rotate a list left by k. Expose rotate as the callable.",
+    "input": "A list of integers and any signed integer k.",
+    "expected_behavior": "Handle empty input and rotations beyond the list length.",
+    "tests": [
+      "Independent input/output cases",
+      "Python syntax check"
+    ],
+    "criteria": [
+      "Produce the required JSON-compatible result",
+      "Handle empty input and rotations beyond the list length."
+    ],
+    "source": "Original Astrix research fixture",
+    "license": "CC0-1.0",
+    "version": 1,
+    "fixtures": [
+      "def rotate(items,k):\n    if not items: return []\n    k %= len(items)\n    return items[k:]+items[:k]"
+    ],
+    "entrypoint": "rotate",
+    "cases": [
+      {
+        "id": "case-1",
+        "args": [
+          [
+            1,
+            2,
+            3
+          ],
+          -1
+        ],
+        "expected": [
+          3,
+          1,
+          2
+        ]
+      },
+      {
+        "id": "case-2",
+        "args": [
+          [],
+          100
+        ],
+        "expected": []
+      },
+      {
+        "id": "case-3",
+        "args": [
+          [
+            1,
+            2,
+            3
+          ],
+          7
+        ],
+        "expected": [
+          2,
+          3,
+          1
+        ]
+      }
+    ]
+  },
+  {
+    "id": "split-once",
+    "category": "edge_cases",
+    "difficulty": "easy",
+    "language": "python",
+    "description": "Split a string on its first colon. Expose split_once as the callable.",
+    "input": "Any string.",
+    "expected_behavior": "Return two strings if the colon exists, otherwise [text, null]. Preserve empty fields.",
+    "tests": [
+      "Independent input/output cases",
+      "Python syntax check"
+    ],
+    "criteria": [
+      "Produce the required JSON-compatible result",
+      "Return two strings if the colon exists, otherwise [text, null]. Preserve empty fields."
+    ],
+    "source": "Original Astrix research fixture",
+    "license": "CC0-1.0",
+    "version": 1,
+    "fixtures": [
+      "def split_once(text):\n    left, sep, right = text.partition(':')\n    return [left,right if sep else None]"
+    ],
+    "entrypoint": "split_once",
+    "cases": [
+      {
+        "id": "case-1",
+        "args": [
+          ":"
+        ],
+        "expected": [
+          "",
+          ""
+        ]
+      },
+      {
+        "id": "case-2",
+        "args": [
+          "a:b:c"
+        ],
+        "expected": [
+          "a",
+          "b:c"
+        ]
+      },
+      {
+        "id": "case-3",
+        "args": [
+          ""
+        ],
+        "expected": [
+          "",
+          null
+        ]
+      }
+    ]
+  },
+  {
+    "id": "ascii-slug",
+    "category": "secure_code",
+    "difficulty": "easy",
+    "language": "python",
+    "description": "Validate an identifier using an ASCII allowlist. Expose valid_slug as the callable.",
+    "input": "A string.",
+    "expected_behavior": "Accept 1 to 16 lowercase ASCII letters, digits, or internal single hyphens. First character must be a letter.",
+    "tests": [
+      "Independent input/output cases",
+      "Python syntax check"
+    ],
+    "criteria": [
+      "Produce the required JSON-compatible result",
+      "Accept 1 to 16 lowercase ASCII letters, digits, or internal single hyphens. First character must be a letter."
+    ],
+    "source": "Original Astrix research fixture",
+    "license": "CC0-1.0",
+    "version": 1,
+    "fixtures": [
+      "import re\ndef valid_slug(value): return re.fullmatch(r'(?=.{1,16}$)[a-z][a-z0-9]*(?:-[a-z0-9]+)*',value) is not None"
+    ],
+    "entrypoint": "valid_slug",
+    "cases": [
+      {
+        "id": "case-1",
+        "args": [
+          "foo-123"
+        ],
+        "expected": true
+      },
+      {
+        "id": "case-2",
+        "args": [
+          "foo--x"
+        ],
+        "expected": false
+      },
+      {
+        "id": "case-3",
+        "args": [
+          "é"
+        ],
+        "expected": false
+      },
+      {
+        "id": "case-4",
+        "args": [
+          "abc\n"
+        ],
+        "expected": false
+      },
+      {
+        "id": "case-5",
+        "args": [
+          "aaaaaaaaaaaaaaaaa"
+        ],
+        "expected": false
+      }
+    ]
+  },
+  {
+    "id": "header-value",
+    "category": "secure_code",
+    "difficulty": "easy",
+    "language": "python",
+    "description": "Validate a simple HTTP header value. Expose safe_header as the callable.",
+    "input": "An arbitrary string.",
+    "expected_behavior": "Accept only ASCII codes 32 to 126 inclusive, including empty strings.",
+    "tests": [
+      "Independent input/output cases",
+      "Python syntax check"
+    ],
+    "criteria": [
+      "Produce the required JSON-compatible result",
+      "Accept only ASCII codes 32 to 126 inclusive, including empty strings."
+    ],
+    "source": "Original Astrix research fixture",
+    "license": "CC0-1.0",
+    "version": 1,
+    "fixtures": [
+      "def safe_header(value): return all(32<=ord(ch)<=126 for ch in value)"
+    ],
+    "entrypoint": "safe_header",
+    "cases": [
+      {
+        "id": "case-1",
+        "args": [
+          "hi\r\nnext"
+        ],
+        "expected": false
+      },
+      {
+        "id": "case-2",
+        "args": [
+          ""
+        ],
+        "expected": true
+      },
+      {
+        "id": "case-3",
+        "args": [
+          "one ~"
+        ],
+        "expected": true
+      },
+      {
+        "id": "case-4",
+        "args": [
+          "©"
+        ],
+        "expected": false
+      },
+      {
+        "id": "case-5",
+        "args": [
+          "a\u0000b"
+        ],
+        "expected": false
+      }
+    ]
+  },
+  {
+    "id": "redact-fields",
+    "category": "secure_code",
+    "difficulty": "easy",
+    "language": "python",
+    "description": "Redact sensitive top-level fields. Expose redact as the callable.",
+    "input": "An object and list of field names.",
+    "expected_behavior": "Replace matching values with '[redacted]' using Unicode casefolded key comparison.",
+    "tests": [
+      "Independent input/output cases",
+      "Python syntax check"
+    ],
+    "criteria": [
+      "Produce the required JSON-compatible result",
+      "Replace matching values with '[redacted]' using Unicode casefolded key comparison."
+    ],
+    "source": "Original Astrix research fixture",
+    "license": "CC0-1.0",
+    "version": 1,
+    "fixtures": [
+      "def redact(obj,names):\n    keys={name.casefold() for name in names}\n    return {k:'[redacted]' if k.casefold() in keys else v for k,v in obj.items()}"
+    ],
+    "entrypoint": "redact",
+    "cases": [
+      {
+        "id": "case-1",
+        "args": [
+          {
+            "Token": "demo",
+            "a": 1
+          },
+          [
+            "TOKEN"
+          ]
+        ],
+        "expected": {
+          "Token": "[redacted]",
+          "a": 1
+        }
+      },
+      {
+        "id": "case-2",
+        "args": [
+          {
+            "Straße": 0
+          },
+          [
+            "STRASSE"
+          ]
+        ],
+        "expected": {
+          "Straße": "[redacted]"
+        }
+      },
+      {
+        "id": "case-3",
+        "args": [
+          {},
+          []
+        ],
+        "expected": {}
+      }
+    ]
+  },
+  {
+    "id": "rank-scores",
+    "category": "refactoring",
+    "difficulty": "easy",
+    "language": "python",
+    "description": "Move a score-ranking routine into a pure function. Expose rank as the callable.",
+    "input": "An object mapping names to integer scores.",
+    "expected_behavior": "Return names by descending score, breaking ties by ascending name.",
+    "tests": [
+      "Independent input/output cases",
+      "Python syntax check"
+    ],
+    "criteria": [
+      "Produce the required JSON-compatible result",
+      "Return names by descending score, breaking ties by ascending name."
+    ],
+    "source": "Original Astrix research fixture",
+    "license": "CC0-1.0",
+    "version": 1,
+    "fixtures": [
+      "def rank(scores): return sorted(scores, key=lambda name: (-scores[name],name))"
+    ],
+    "entrypoint": "rank",
+    "cases": [
+      {
+        "id": "case-1",
+        "args": [
+          {
+            "b": 3,
+            "a": 3,
+            "c": 4
+          }
+        ],
+        "expected": [
+          "c",
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": "case-2",
+        "args": [
+          {}
+        ],
+        "expected": []
+      },
+      {
+        "id": "case-3",
+        "args": [
+          {
+            "x": -8,
+            "y": -2
+          }
+        ],
+        "expected": [
+          "y",
+          "x"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "flatten-events",
+    "category": "refactoring",
+    "difficulty": "easy",
+    "language": "python",
+    "description": "Refactor nested event lists into a flat view. Expose flatten as the callable.",
+    "input": "A list of lists of scalar events.",
+    "expected_behavior": "Flatten exactly one level and keep null, zero and empty strings.",
+    "tests": [
+      "Independent input/output cases",
+      "Python syntax check"
+    ],
+    "criteria": [
+      "Produce the required JSON-compatible result",
+      "Flatten exactly one level and keep null, zero and empty strings."
+    ],
+    "source": "Original Astrix research fixture",
+    "license": "CC0-1.0",
+    "version": 1,
+    "fixtures": [
+      "def flatten(groups): return [event for group in groups for event in group]"
+    ],
+    "entrypoint": "flatten",
+    "cases": [
+      {
+        "id": "case-1",
+        "args": [
+          [
+            [
+              null,
+              0
+            ],
+            [],
+            [
+              ""
+            ]
+          ]
+        ],
+        "expected": [
+          null,
+          0,
+          ""
+        ]
+      },
+      {
+        "id": "case-2",
+        "args": [
+          []
+        ],
+        "expected": []
+      },
+      {
+        "id": "case-3",
+        "args": [
+          [
+            [
+              3
+            ],
+            [
+              2,
+              1
+            ]
+          ]
+        ],
+        "expected": [
+          3,
+          2,
+          1
+        ]
+      }
+    ]
+  },
+  {
+    "id": "canonical-tags",
+    "category": "refactoring",
+    "difficulty": "easy",
+    "language": "python",
+    "description": "Extract reusable tag normalization. Expose canonical_tags as the callable.",
+    "input": "A list of strings.",
+    "expected_behavior": "Trim and casefold, drop empty tags, then sort and deduplicate.",
+    "tests": [
+      "Independent input/output cases",
+      "Python syntax check"
+    ],
+    "criteria": [
+      "Produce the required JSON-compatible result",
+      "Trim and casefold, drop empty tags, then sort and deduplicate."
+    ],
+    "source": "Original Astrix research fixture",
+    "license": "CC0-1.0",
+    "version": 1,
+    "fixtures": [
+      "def canonical_tags(values): return sorted({item.strip().casefold() for item in values if item.strip()})"
+    ],
+    "entrypoint": "canonical_tags",
+    "cases": [
+      {
+        "id": "case-1",
+        "args": [
+          [
+            " B",
+            "a",
+            "A",
+            " "
+          ]
+        ],
+        "expected": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "id": "case-2",
+        "args": [
+          [
+            "Straße",
+            "STRASSE"
+          ]
+        ],
+        "expected": [
+          "strasse"
+        ]
+      },
+      {
+        "id": "case-3",
+        "args": [
+          []
+        ],
+        "expected": []
+      }
+    ]
+  },
+  {
+    "id": "module-tax",
+    "category": "multi_file",
+    "difficulty": "medium",
+    "language": "python",
+    "description": "Split tax rounding and billing into tax_rules and solution modules. Expose total_cents as the callable.",
+    "input": "Nonnegative cents and a rate in integer basis points.",
+    "expected_behavior": "Add tax rounded half-up to the nearest cent.",
+    "tests": [
+      "Independent input/output cases",
+      "Python syntax check"
+    ],
+    "criteria": [
+      "Produce the required JSON-compatible result",
+      "Add tax rounded half-up to the nearest cent."
+    ],
+    "source": "Original Astrix research fixture",
+    "license": "CC0-1.0",
+    "version": 1,
+    "fixtures": [
+      "{\"solution\": \"from tax_rules import tax\\ndef total_cents(cents,rate): return cents+tax(cents,rate)\", \"tax_rules\": \"def tax(cents,rate): return (cents*rate+5000)//10000\"}"
+    ],
+    "entrypoint": "total_cents",
+    "cases": [
+      {
+        "id": "case-1",
+        "args": [
+          5,
+          1000
+        ],
+        "expected": 6
+      },
+      {
+        "id": "case-2",
+        "args": [
+          4,
+          1000
+        ],
+        "expected": 4
+      },
+      {
+        "id": "case-3",
+        "args": [
+          1234,
+          0
+        ],
+        "expected": 1234
+      }
+    ]
+  },
+  {
+    "id": "module-query",
+    "category": "multi_file",
+    "difficulty": "medium",
+    "language": "python",
+    "description": "Split value escaping and pair formatting into encoding_helpers and solution. Expose query as the callable.",
+    "input": "A list of [key, value] string pairs.",
+    "expected_behavior": "Use UTF-8 percent escaping with spaces as %20, retain order and duplicates.",
+    "tests": [
+      "Independent input/output cases",
+      "Python syntax check"
+    ],
+    "criteria": [
+      "Produce the required JSON-compatible result",
+      "Use UTF-8 percent escaping with spaces as %20, retain order and duplicates."
+    ],
+    "source": "Original Astrix research fixture",
+    "license": "CC0-1.0",
+    "version": 1,
+    "fixtures": [
+      "{\"solution\": \"from encoding_helpers import encode\\ndef query(pairs): return '&'.join(encode(k)+'='+encode(v) for k,v in pairs)\", \"encoding_helpers\": \"from urllib.parse import quote\\ndef encode(value): return quote(value,safe='')\"}"
+    ],
+    "entrypoint": "query",
+    "cases": [
+      {
+        "id": "case-1",
+        "args": [
+          [
+            [
+              "x",
+              "a b"
+            ],
+            [
+              "x",
+              "/"
+            ]
+          ]
+        ],
+        "expected": "x=a%20b&x=%2F"
+      },
+      {
+        "id": "case-2",
+        "args": [
+          []
+        ],
+        "expected": ""
+      },
+      {
+        "id": "case-3",
+        "args": [
+          [
+            [
+              "é",
+              "&"
+            ]
+          ]
+        ],
+        "expected": "%C3%A9=%26"
+      }
+    ]
+  },
+  {
+    "id": "first-missing",
+    "category": "algorithmic_reasoning",
+    "difficulty": "medium",
+    "language": "python",
+    "description": "Find the smallest missing positive integer. Expose first_missing as the callable.",
+    "input": "A list of signed integers.",
+    "expected_behavior": "Ignore negative numbers, zero and repeated values.",
+    "tests": [
+      "Independent input/output cases",
+      "Python syntax check"
+    ],
+    "criteria": [
+      "Produce the required JSON-compatible result",
+      "Ignore negative numbers, zero and repeated values."
+    ],
+    "source": "Original Astrix research fixture",
+    "license": "CC0-1.0",
+    "version": 1,
+    "fixtures": [
+      "def first_missing(values):\n    seen=set(values); value=1\n    while value in seen: value+=1\n    return value"
+    ],
+    "entrypoint": "first_missing",
+    "cases": [
+      {
+        "id": "case-1",
+        "args": [
+          [
+            3,
+            4,
+            -1,
+            1
+          ]
+        ],
+        "expected": 2
+      },
+      {
+        "id": "case-2",
+        "args": [
+          [
+            1,
+            2,
+            2,
+            0
+          ]
+        ],
+        "expected": 3
+      },
+      {
+        "id": "case-3",
+        "args": [
+          []
+        ],
+        "expected": 1
+      }
+    ]
+  },
+  {
+    "id": "window-sum",
+    "category": "algorithmic_reasoning",
+    "difficulty": "medium",
+    "language": "python",
+    "description": "Find the largest contiguous window sum in linear time. Expose max_window as the callable.",
+    "input": "A list of signed integers and a positive window size.",
+    "expected_behavior": "Return null if no complete window exists.",
+    "tests": [
+      "Independent input/output cases",
+      "Python syntax check"
+    ],
+    "criteria": [
+      "Produce the required JSON-compatible result",
+      "Return null if no complete window exists."
+    ],
+    "source": "Original Astrix research fixture",
+    "license": "CC0-1.0",
+    "version": 1,
+    "fixtures": [
+      "def max_window(values,k):\n    if k>len(values): return None\n    total=sum(values[:k]); best=total\n    for i in range(k,len(values)):\n        total+=values[i]-values[i-k]; best=max(best,total)\n    return best"
+    ],
+    "entrypoint": "max_window",
+    "cases": [
+      {
+        "id": "case-1",
+        "args": [
+          [
+            -4,
+            -2,
+            -5
+          ],
+          2
+        ],
+        "expected": -6
+      },
+      {
+        "id": "case-2",
+        "args": [
+          [],
+          1
+        ],
+        "expected": null
+      },
+      {
+        "id": "case-3",
+        "args": [
+          [
+            2,
+            -1,
+            9,
+            3
+          ],
+          2
+        ],
+        "expected": 12
+      }
+    ]
+  },
+  {
+    "id": "pair-count",
+    "category": "edge_cases",
+    "difficulty": "easy",
+    "language": "python",
+    "description": "Count distinct index pairs with a target sum. Expose pair_count as the callable.",
+    "input": "A list of signed integers and a target.",
+    "expected_behavior": "Count i < j, including pairs involving duplicate values.",
+    "tests": [
+      "Independent input/output cases",
+      "Python syntax check"
+    ],
+    "criteria": [
+      "Produce the required JSON-compatible result",
+      "Count i < j, including pairs involving duplicate values."
+    ],
+    "source": "Original Astrix research fixture",
+    "license": "CC0-1.0",
+    "version": 1,
+    "fixtures": [
+      "def pair_count(items,target):\n    seen={}; total=0\n    for value in items:\n        total+=seen.get(target-value,0); seen[value]=seen.get(value,0)+1\n    return total"
+    ],
+    "entrypoint": "pair_count",
+    "cases": [
+      {
+        "id": "case-1",
+        "args": [
+          [
+            1,
+            1,
+            1
+          ],
+          2
+        ],
+        "expected": 3
+      },
+      {
+        "id": "case-2",
+        "args": [
+          [
+            -1,
+            1,
+            0,
+            0
+          ],
+          0
+        ],
+        "expected": 2
+      },
+      {
+        "id": "case-3",
+        "args": [
+          [],
+          1
+        ],
+        "expected": 0
+      }
+    ]
+  },
+  {
+    "id": "duration-label",
+    "category": "code_generation",
+    "difficulty": "easy",
+    "language": "python",
+    "description": "Format a duration. Expose duration as the callable.",
+    "input": "A nonnegative number of whole seconds.",
+    "expected_behavior": "Return HH:MM:SS with at least two hour digits and no day rollover.",
+    "tests": [
+      "Independent input/output cases",
+      "Python syntax check"
+    ],
+    "criteria": [
+      "Produce the required JSON-compatible result",
+      "Return HH:MM:SS with at least two hour digits and no day rollover."
+    ],
+    "source": "Original Astrix research fixture",
+    "license": "CC0-1.0",
+    "version": 1,
+    "fixtures": [
+      "def duration(seconds):\n    h,r=divmod(seconds,3600); m,s=divmod(r,60)\n    return f'{h:02}:{m:02}:{s:02}'"
+    ],
+    "entrypoint": "duration",
+    "cases": [
+      {
+        "id": "case-1",
+        "args": [
+          0
+        ],
+        "expected": "00:00:00"
+      },
+      {
+        "id": "case-2",
+        "args": [
+          90061
+        ],
+        "expected": "25:01:01"
+      },
+      {
+        "id": "case-3",
+        "args": [
+          360000
+        ],
+        "expected": "100:00:00"
+      }
     ]
   }
 ]

@@ -1,0 +1,159 @@
+{
+  "$defs": {
+    "FunctionalCase": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9-]{0,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "args": {
+          "items": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Args",
+          "type": "array"
+        },
+        "expected": {
+          "$ref": "#/$defs/JsonValue"
+        }
+      },
+      "required": [
+        "id",
+        "args",
+        "expected"
+      ],
+      "title": "FunctionalCase",
+      "type": "object"
+    },
+    "JsonValue": {},
+    "Task": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9-]{2,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "category": {
+          "enum": [
+            "code_generation",
+            "bug_fixing",
+            "algorithmic_reasoning",
+            "architecture",
+            "secure_code",
+            "multi_file",
+            "edge_cases",
+            "refactoring"
+          ],
+          "title": "Category",
+          "type": "string"
+        },
+        "difficulty": {
+          "enum": [
+            "easy",
+            "medium",
+            "hard"
+          ],
+          "title": "Difficulty",
+          "type": "string"
+        },
+        "language": {
+          "const": "python",
+          "title": "Language",
+          "type": "string"
+        },
+        "description": {
+          "title": "Description",
+          "type": "string"
+        },
+        "input": {
+          "title": "Input",
+          "type": "string"
+        },
+        "expected_behavior": {
+          "title": "Expected Behavior",
+          "type": "string"
+        },
+        "tests": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Tests",
+          "type": "array"
+        },
+        "criteria": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Criteria",
+          "type": "array"
+        },
+        "source": {
+          "title": "Source",
+          "type": "string"
+        },
+        "license": {
+          "title": "License",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        },
+        "fixtures": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Fixtures",
+          "type": "array"
+        },
+        "entrypoint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Entrypoint"
+        },
+        "cases": {
+          "items": {
+            "$ref": "#/$defs/FunctionalCase"
+          },
+          "title": "Cases",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "category",
+        "difficulty",
+        "language",
+        "description",
+        "input",
+        "expected_behavior",
+        "tests",
+        "criteria",
+        "source",
+        "license",
+        "version",
+        "fixtures"
+      ],
+      "title": "Task",
+      "type": "object"
+    }
+  },
+  "items": {
+    "$ref": "#/$defs/Task"
+  },
+  "type": "array"
+}

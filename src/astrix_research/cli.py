@@ -17,6 +17,7 @@ from .benchmark import (
 from .budget import BudgetLedger
 from .config import ModelConfig, Settings, load_yaml
 from .datasets import export_records, load_records
+from .execution import ContainerExecutionBackend
 
 MODEL_CONFIG = Path("configs/models/qwen3-coder-next.yaml")
 SETTINGS = Path("configs/default.yaml")
@@ -36,6 +37,9 @@ def parser() -> argparse.ArgumentParser:
     run = benchmark.add_parser("run")
     run.add_argument("--provider", choices=["mock"], default="mock")
     run.add_argument("--output", type=Path)
+    run.add_argument(
+        "--sandbox-image", help="Immutable ID of a trusted local Python image"
+    )
     estimate = benchmark.add_parser("estimate")
     estimate.add_argument("--input-tokens", type=int, required=True)
     estimate.add_argument("--output-tokens", type=int, required=True)
@@ -89,18 +93,25 @@ def execute(args: argparse.Namespace) -> object:
         return summarize(BenchmarkRun.model_validate_json(args.report.read_bytes()))
     path = Path(load_yaml(BENCHMARK_CONFIG, BenchmarkConfig).tasks)
     if args.area == "benchmark" and args.action == "run":
-        result = run_benchmark(path, load_yaml(SETTINGS, Settings).repair_iterations)
+        backend = (
+            ContainerExecutionBackend(args.sandbox_image)
+            if args.sandbox_image
+            else None
+        )
+        result = run_benchmark(
+            path, load_yaml(SETTINGS, Settings).repair_iterations, backend
+        )
         if args.output is not None:
             with args.output.open("x", encoding="utf-8") as output:
                 output.write(result.model_dump_json(indent=2) + "\n")
         return summarize(result)
     tasks, _ = load_tasks(path)
     if args.area == "benchmark":
-        return [task.model_dump(exclude={"fixtures"}) for task in tasks]
+        return [task.model_dump(exclude={"fixtures", "cases"}) for task in tasks]
     records = load_records(
         args.source,
         {task.id for task in tasks},
-        {" ".join(task.prompt().casefold().split()) for task in tasks},
+        {f"{task.description} {task.input} {task.expected_behavior}" for task in tasks},
         training=args.training,
     )
     if args.action == "export":

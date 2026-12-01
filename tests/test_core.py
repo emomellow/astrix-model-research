@@ -132,7 +132,7 @@ def test_static_verification_and_repair() -> None:
 def test_mock_benchmark() -> None:
     result = run_benchmark(PILOT, 3)
     report = summarize(result)
-    assert report["tasks"] == 6
+    assert report["tasks"] == 30
     assert report["repair_iterations"] == 1
     assert report["repair_success_rate"] == 1
     assert report["functional_correctness"] is None
@@ -155,7 +155,7 @@ def test_dataset(tmp_path: Path) -> None:
     )
     path = tmp_path / "dataset.jsonl"
     export_records([record], path)
-    assert load_records(path, set(), set(), training=True) == [record]
+    assert load_records(path, set(), set()) == [record]
     with pytest.raises(ValueError, match="Ineligible"):
         load_records(path, {"known"}, set(), training=True)
     path.write_text(record.model_dump_json() + "\n" + record.model_dump_json() + "\n")
@@ -221,3 +221,76 @@ def test_provider_retries_transient_errors(monkeypatch: pytest.MonkeyPatch) -> N
     assert response.stop_reason == "end_turn"
     assert client.calls == 2
     assert checks == ["model", "model"]
+
+
+def test_guarded_bedrock_accounts_for_each_attempt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import importlib
+    from datetime import date
+
+    model = load_yaml(MODEL, ModelConfig)
+    model.live_inference_enabled = True
+    model.prices[model.region].recorded_on = date.today()
+    model.prices[model.region].source = "https://aws.amazon.com/bedrock/pricing/"
+    ledger = BudgetLedger(
+        tmp_path / "usage.sqlite", BudgetConfig(live_inference_enabled=True)
+    )
+
+    class FakeRuntime(FakeClient):
+        def converse(self, **kwargs: Any) -> dict[str, Any]:
+            assert kwargs["modelId"] == model.model_id
+            if not self.calls:
+                self.calls += 1
+                raise TimeoutError
+            return super().converse(**kwargs)
+
+    runtime = FakeRuntime()
+    boto3 = importlib.import_module("boto3")
+    monkeypatch.setattr(boto3, "client", lambda *_args, **_kw: runtime)
+    monkeypatch.setattr("astrix_research.providers.sleep", lambda _: None)
+    provider = guarded_bedrock(
+        model,
+        ledger,
+        "experiment",
+        lambda _: 100,
+        confirmed=True,
+        region_access_verified=True,
+    )
+    model_request = request().model_copy(update={"model_id": model.model_id})
+    usage = provider.generate(model_request).usage
+    status = ledger.status()
+    assert runtime.calls == 2
+    assert (
+        status["settled_actual"]
+        == quote(model, usage.input_tokens, usage.output_tokens).amount
+    )
+    assert (
+        status["unsettled_upper_bound"]
+        == quote(model, 100, model_request.config.max_output_tokens).amount
+    )
+
+
+def test_legacy_budget_migration_preserves_settlement_after_vacuum(
+    tmp_path: Path,
+) -> None:
+    import sqlite3
+    from contextlib import closing
+    from decimal import Decimal
+
+    from astrix_research.budget import BudgetLedger
+    from astrix_research.config import BudgetConfig
+
+    path = tmp_path / "budget.sqlite"
+    with closing(sqlite3.connect(path)) as db, db:
+        db.executescript(
+            "CREATE TABLE reservations (experiment TEXT NOT NULL, day TEXT NOT NULL, usd TEXT NOT NULL);"
+            "CREATE TABLE settlements (reservation_id INTEGER PRIMARY KEY, actual_usd TEXT NOT NULL);"
+            "INSERT INTO reservations (rowid, experiment, day, usd) VALUES (8, 'prior', '2026-12-01', '0.7');"
+            "INSERT INTO settlements VALUES (8, '0.2');"
+        )
+    ledger = BudgetLedger(path, BudgetConfig())
+    assert ledger.status()["settled_actual"] == Decimal("0.2")
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("VACUUM")
+    assert ledger.status()["reserved_total"] == Decimal("0.2")

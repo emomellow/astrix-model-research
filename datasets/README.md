@@ -9,3 +9,5 @@ astrix-research dataset export artifacts/records.jsonl artifacts/eligible.parque
 ```
 
 The optional `analysis` extra enables Parquet. Training mode rejects marked benchmarks, known task IDs, normalized exact prompt matches, records without verified data rights, and records without verified consent. Task IDs determine repeatable splits. Near-duplicate contamination and the veracity of rights attestations need independent review.
+
+Phase 2 calculates quality status and training eligibility after loading a record. Training also requires a real-provider record, provenance, an exact match between the stored final response and the successful isolated verification attempt, and passing functional cases. Mock records and syntax-only results remain available for analysis. The import checks declared evidence, which still needs a provenance audit before training. Contamination checks normalize Unicode, punctuation and spacing and detect embedded copies of known benchmark prompts. Paraphrases still require external review.
