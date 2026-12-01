@@ -269,3 +269,28 @@ def test_guarded_bedrock_accounts_for_each_attempt(
         status["unsettled_upper_bound"]
         == quote(model, 100, model_request.config.max_output_tokens).amount
     )
+
+
+def test_legacy_budget_migration_preserves_settlement_after_vacuum(
+    tmp_path: Path,
+) -> None:
+    import sqlite3
+    from contextlib import closing
+    from decimal import Decimal
+
+    from astrix_research.budget import BudgetLedger
+    from astrix_research.config import BudgetConfig
+
+    path = tmp_path / "budget.sqlite"
+    with closing(sqlite3.connect(path)) as db, db:
+        db.executescript(
+            "CREATE TABLE reservations (experiment TEXT NOT NULL, day TEXT NOT NULL, usd TEXT NOT NULL);"
+            "CREATE TABLE settlements (reservation_id INTEGER PRIMARY KEY, actual_usd TEXT NOT NULL);"
+            "INSERT INTO reservations (rowid, experiment, day, usd) VALUES (8, 'prior', '2026-12-01', '0.7');"
+            "INSERT INTO settlements VALUES (8, '0.2');"
+        )
+    ledger = BudgetLedger(path, BudgetConfig())
+    assert ledger.status()["settled_actual"] == Decimal("0.2")
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("VACUUM")
+    assert ledger.status()["reserved_total"] == Decimal("0.2")

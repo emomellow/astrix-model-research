@@ -84,6 +84,7 @@ class MockExecutionBackend:
 # Trusted bootstrap. The candidate receives its own source and one input.
 # Expected values and the other test cases are never passed to the runtime.
 ISOLATION_FAILURE = b"ASTRIX_ISOLATION_UNAVAILABLE"
+ISOLATION_READY = b"ASTRIX_ISOLATION_READY\n"
 BOOTSTRAP = """import json, os, sys
 from pathlib import Path
 
@@ -117,6 +118,7 @@ except (OSError, ValueError, KeyError):
     print('ASTRIX_ISOLATION_UNAVAILABLE', flush=True)
     sys.exit(78)
 
+print("ASTRIX_ISOLATION_READY", flush=True)
 request = json.load(sys.stdin)
 for name, source in request['modules'].items():
     if not name.isascii() or not name.isidentifier():
@@ -284,7 +286,11 @@ class ContainerExecutionBackend:
                 stderr=subprocess.STDOUT,
             ) as process:
                 try:
-                    output = self._read(process, request.limits.output_bytes, deadline)
+                    output = self._read(
+                        process,
+                        request.limits.output_bytes + len(ISOLATION_READY),
+                        deadline,
+                    )
                     try:
                         status = process.wait(timeout=max(0, deadline - monotonic()))
                     except subprocess.TimeoutExpired:
@@ -301,10 +307,12 @@ class ContainerExecutionBackend:
             raise SandboxError(ExecutionStatus.INFRASTRUCTURE_ERROR)
         if status == 78 and output.strip() == ISOLATION_FAILURE:
             raise SandboxError(ExecutionStatus.SANDBOX_UNAVAILABLE)
+        if not output.startswith(ISOLATION_READY):
+            raise SandboxError(ExecutionStatus.INFRASTRUCTURE_ERROR)
         if status:
             raise SandboxError(ExecutionStatus.FUNCTIONAL_ERROR)
         try:
-            answer: JsonValue = json.loads(output)
+            answer: JsonValue = json.loads(output[len(ISOLATION_READY) :])
             json.dumps(answer, allow_nan=False)
             return answer
         except (ValueError, RecursionError):

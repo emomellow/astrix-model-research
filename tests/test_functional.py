@@ -12,6 +12,7 @@ from astrix_research.budget import BudgetExceeded, BudgetLedger
 from astrix_research.config import BudgetConfig
 from astrix_research.datasets import DatasetRecord, export_records, load_records
 from astrix_research.execution import (
+    ISOLATION_READY,
     ContainerExecutionBackend,
     ExecutionLimits,
     ExecutionRequest,
@@ -334,6 +335,12 @@ def test_training_quality_and_contamination(tmp_path: Path) -> None:
             {"ExitCode": 78},
             78,
             b"ASTRIX_ISOLATION_UNAVAILABLE",
+            ExecutionStatus.FUNCTIONAL_ERROR,
+        ),
+        (
+            {"ExitCode": 78},
+            78,
+            b"ASTRIX_ISOLATION_UNAVAILABLE",
             ExecutionStatus.SANDBOX_UNAVAILABLE,
         ),
         ({"ExitCode": 0}, 125, b"", ExecutionStatus.INFRASTRUCTURE_ERROR),
@@ -367,13 +374,19 @@ def test_docker_transport(
     ) -> subprocess.Popen[bytes]:
         assert command[-4:-1] == ["start", "--attach", "--interactive"]
         # Static test child stands in for Docker's attach stream. It ignores stdin.
+        guard_failed = expected == ExecutionStatus.SANDBOX_UNAVAILABLE
+        payload = (
+            output
+            if guard_failed or state.get("OOMKilled")
+            else ISOLATION_READY + output
+        )
         return real_popen(
             [
                 sys.executable,
                 "-c",
                 "import time; time.sleep(2)"
                 if output == b"wait"
-                else f"import sys; sys.stdout.buffer.write({output!r}); sys.exit({process_status})",
+                else f"import sys; sys.stdout.buffer.write({payload!r}); sys.exit({process_status})",
             ],
             stdin=stdin,
             stdout=stdout,
