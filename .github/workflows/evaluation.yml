@@ -1,7 +1,7 @@
 name: Paired sandbox evaluation
 on:
   push:
-    branches: [feat/live-model-evaluation, fix/colab-repository-setup]
+    branches: [feat/live-model-evaluation, fix/colab-repository-setup, feature/phase-3-4-enhanced-verification-v2]
   workflow_dispatch:
     inputs:
       journal_base64:
@@ -59,7 +59,7 @@ jobs:
               report="$out/$count"
               mkdir -p "$report"
               journal="$report/journal.jsonl"
-              astrix-evaluate init "$journal" --count "$count"
+              astrix-evaluate init "$journal" --count "$count" --verification-protocol 2
               astrix-evaluate generate "$journal"
               astrix-evaluate evaluate "$journal" --image "$ASTRIX_IMAGE"
               astrix-evaluate generate "$journal"

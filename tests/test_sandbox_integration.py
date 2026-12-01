@@ -222,3 +222,63 @@ def test_wrong_references_and_regression(
     assert repaired_report["functional_correctness"] == 1
     assert repaired_report["test_pass_rate"] == 1
     assert repaired_report["regression_rate"] == pytest.approx(0.5)
+
+
+def test_v2_fenced_candidate_in_real_sandbox(
+    docker_backend: ContainerExecutionBackend, tmp_path: Path
+) -> None:
+    from astrix_research.live_evaluation import (
+        MODEL,
+        Journal,
+        Plan,
+        comparison,
+        digest,
+        evaluate,
+        generate,
+        revision,
+    )
+    from astrix_research.providers import InferenceConfig
+
+    journal = Journal(
+        schema_version=2,
+        plan=Plan(
+            model="mock-fixtures-v2",
+            model_version="fixture-v2",
+            count=5,
+            commit=revision(),
+            benchmark_sha256=digest(PILOT.read_bytes()),
+            model_config_sha256=digest(MODEL.read_bytes()),
+            input_bound=8192,
+            config=InferenceConfig(),
+            prompt_version=2,
+            verification_protocol=2,
+        ),
+    )
+    path = tmp_path / "v2.jsonl"
+    generate(path, journal)
+    total = next(item for item in journal.attempts if item.task == "empty-total")
+    clock = next(item for item in journal.attempts if item.task == "inject-clock")
+    assert total.response is not None and clock.response is not None
+    total.response.text = "Here is the code.\n```python\ndef total(items): return sum(items)\n```\nExplanation."
+    clock.response.text = "def create_clock_service(clock):\n    def read_clock(ticks): return []\n    return read_clock"
+    evaluate(journal, docker_backend)
+    assert total.raw_vanilla and not total.raw_vanilla.valid
+    assert total.normalized_vanilla and total.normalized_vanilla.valid
+    assert total.held_out and total.held_out.valid and total.held_out.isolated_execution
+    assert clock.feedback and clock.feedback.diagnostics[0].code == "nested_entrypoint"
+    generate(path, journal)
+    assert not any(
+        item.task == "empty-total" and item.index for item in journal.attempts
+    )
+    repair = next(
+        item
+        for item in journal.attempts
+        if item.task == "inject-clock" and item.index == 1
+    )
+    assert repair.strategy == "diagnostic"
+    evaluate(journal, docker_backend)
+    assert repair.held_out and repair.held_out.valid
+    report = comparison(journal)
+    assert report["parser_gain"] == pytest.approx(0.2)
+    assert report["repair_gain"] == pytest.approx(0.2)
+    write_report("enhanced-v2-regression", report)

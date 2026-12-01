@@ -98,6 +98,7 @@ class FunctionalVerifier:
         limits: ExecutionLimits | None = None,
         *,
         multi_file: bool = False,
+        normalize_fences: bool = True,
     ) -> None:
         if not cases or len(cases) != len({case.id for case in cases}):
             raise ValueError("Independent tests require unique case IDs.")
@@ -106,11 +107,17 @@ class FunctionalVerifier:
         self.cases = cases
         self.limits = limits or ExecutionLimits()
         self.multi_file = multi_file
+        self.normalize_fences = normalize_fences
 
     def verify(self, request: VerificationRequest) -> VerificationResult:
         source = request.source.strip()
         lines = source.splitlines()
-        if len(lines) >= 3 and lines[0] in {"```python", "```"} and lines[-1] == "```":
+        if (
+            self.normalize_fences
+            and len(lines) >= 3
+            and lines[0] in {"```python", "```"}
+            and lines[-1] == "```"
+        ):
             source = "\n".join(lines[1:-1])
         modules: dict[str, str] = {}
         if self.multi_file:

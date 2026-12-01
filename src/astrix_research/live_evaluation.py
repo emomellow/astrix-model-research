@@ -24,8 +24,16 @@ from .benchmark import Task, load_tasks
 from .budget import BudgetLedger
 from .config import ModelConfig, Settings, StrictModel, load_yaml
 from .datasets import SECRET
+from .enhanced_verification import (
+    STRATEGIES,
+    STRATEGY_INSTRUCTIONS,
+    CandidateAudit,
+    Strategy,
+    verify_normalized,
+)
 from .execution import ContainerExecutionBackend, ExecutionBackend, ExecutionStatus
 from .functional import FunctionalVerifier
+from .output_protocol import INTERFACE_CODES, extract
 from .providers import (
     InferenceConfig,
     Message,
@@ -50,7 +58,8 @@ class Plan(StrictModel):
     model_version: str = Field(min_length=1)
     benchmark_sha256: str
     benchmark_version: Literal[2] = 2
-    prompt_version: Literal[1] = 1
+    prompt_version: Literal[1, 2] = 1
+    verification_protocol: Literal[1, 2] = 1
     commit: str = Field(pattern=r"^[0-9a-f]{40}$")
     count: Literal[1, 5, 30]
     repairs: int = Field(default=3, ge=0, le=3)
@@ -67,10 +76,14 @@ class Attempt(StrictModel):
     cost: Decimal | None = None
     feedback: VerificationResult | None = None
     held_out: VerificationResult | None = None
+    strategy: Strategy | None = None
+    audit: CandidateAudit | None = None
+    raw_vanilla: VerificationResult | None = None
+    normalized_vanilla: VerificationResult | None = None
 
 
 class Journal(StrictModel):
-    schema_version: Literal[1] = 1
+    schema_version: Literal[1, 2] = 1
     plan: Plan
     attempts: list[Attempt] = Field(default_factory=list, max_length=120)
 
@@ -103,10 +116,30 @@ def split_for_dispatch(journal: Journal, directory: Path, limit: int = 60_000) -
         history = [item for item in journal.attempts if item.task == task.id]
         if not history:
             continue
-        if len(pack(Journal(plan=journal.plan, attempts=[*current, *history]))) > limit:
+        if (
+            len(
+                pack(
+                    Journal(
+                        schema_version=journal.schema_version,
+                        plan=journal.plan,
+                        attempts=[*current, *history],
+                    )
+                )
+            )
+            > limit
+        ):
             if (
                 not current
-                or len(pack(Journal(plan=journal.plan, attempts=history))) > limit
+                or len(
+                    pack(
+                        Journal(
+                            schema_version=journal.schema_version,
+                            plan=journal.plan,
+                            attempts=history,
+                        )
+                    )
+                )
+                > limit
             ):
                 raise ValueError(
                     "A task exceeds the dispatch limit. Use a dedicated sandbox worker."
@@ -118,7 +151,14 @@ def split_for_dispatch(journal: Journal, directory: Path, limit: int = 60_000) -
         batches.append(current)
     for index, batch in enumerate(batches, 1):
         (directory / f"batch-{index:02}.txt").write_text(
-            pack(Journal(plan=journal.plan, attempts=batch)), encoding="ascii"
+            pack(
+                Journal(
+                    schema_version=journal.schema_version,
+                    plan=journal.plan,
+                    attempts=batch,
+                )
+            ),
+            encoding="ascii",
         )
 
 
@@ -128,7 +168,7 @@ def merge_results(journal: Journal, returned: list[Journal]) -> None:
     originals = {(item.task, item.index): item for item in journal.attempts}
     for shard in returned:
         tasks_for(shard)
-        if journal.plan != shard.plan:
+        if journal.plan != shard.plan or journal.schema_version != shard.schema_version:
             raise ValueError("Returned batch belongs to a different experiment.")
         for item in shard.attempts:
             key = (item.task, item.index)
@@ -136,16 +176,46 @@ def merge_results(journal: Journal, returned: list[Journal]) -> None:
             if (
                 original is None
                 or key in updates
-                or original.model_dump(exclude={"feedback", "held_out"})
-                != item.model_dump(exclude={"feedback", "held_out"})
+                or original.model_dump(
+                    exclude={
+                        "feedback",
+                        "held_out",
+                        "audit",
+                        "raw_vanilla",
+                        "normalized_vanilla",
+                    }
+                )
+                != item.model_dump(
+                    exclude={
+                        "feedback",
+                        "held_out",
+                        "audit",
+                        "raw_vanilla",
+                        "normalized_vanilla",
+                    }
+                )
             ):
                 raise ValueError(
                     "Returned batch changes or duplicates an inference attempt."
                 )
             task = tasks[item.task]
+            if original.audit is not None and original.audit != item.audit:
+                raise ValueError("Returned batch changes recorded parsing metadata.")
+            if item.audit is not None and (
+                original.response is None
+                or item.audit.extraction
+                != extract(
+                    original.response.text, multi_file=task.category == "multi_file"
+                )
+            ):
+                raise ValueError(
+                    "Returned parsing metadata does not match the original response."
+                )
             for previous, result, expected in (
                 (original.feedback, item.feedback, task.cases[:-1]),
                 (original.held_out, item.held_out, task.cases[-1:]),
+                (original.raw_vanilla, item.raw_vanilla, task.cases[-1:]),
+                (original.normalized_vanilla, item.normalized_vanilla, task.cases[-1:]),
             ):
                 if result is not None and result.status not in UNKNOWN:
                     case_ids = [case.id for case in result.cases]
@@ -255,6 +325,11 @@ def revision() -> str:
 
 
 def tasks_for(journal: Journal) -> list[Task]:
+    if (
+        journal.schema_version != journal.plan.verification_protocol
+        or journal.plan.prompt_version != journal.plan.verification_protocol
+    ):
+        raise ValueError("Journal schema and evaluation protocol must match.")
     tasks, sha = load_tasks(PILOT)
     if journal.plan.benchmark_sha256 != sha or journal.plan.commit != revision():
         raise ValueError("Artifact requires the original benchmark and source commit.")
@@ -262,6 +337,28 @@ def tasks_for(journal: Journal) -> list[Task]:
     selected = {task.id for task in tasks}
     indices: dict[str, int] = {}
     for attempt in journal.attempts:
+        strategy = (
+            STRATEGIES[attempt.index - 1]
+            if journal.plan.verification_protocol == 2 and attempt.index
+            else None
+        )
+        if attempt.strategy != strategy or (
+            attempt.index
+            and (
+                attempt.raw_vanilla is not None
+                or attempt.normalized_vanilla is not None
+            )
+        ):
+            raise ValueError("Invalid repair strategy or baseline attempt.")
+        if journal.schema_version == 1 and any(
+            value is not None
+            for value in (
+                attempt.audit,
+                attempt.raw_vanilla,
+                attempt.normalized_vanilla,
+            )
+        ):
+            raise ValueError("Legacy journals cannot contain v0.2 results.")
         if (
             attempt.task not in selected
             or attempt.index != indices.get(attempt.task, 0)
@@ -288,6 +385,10 @@ def request_for(plan: Plan, task: Task, last: Attempt | None) -> ModelRequest:
             "resource_limit",
             "syntax_error",
         }
+        guidance = ""
+        if plan.verification_protocol == 2:
+            allowed.update(INTERFACE_CODES | {"output_format"})
+            guidance = " " + STRATEGY_INSTRUCTIONS[STRATEGIES[last.index]]
         failed = sum(case.passed is False for case in last.feedback.cases)
         messages.extend(
             [
@@ -296,14 +397,14 @@ def request_for(plan: Plan, task: Task, last: Attempt | None) -> ModelRequest:
                     role="user",
                     content=f"Revise using the original output format. "
                     f"Diagnostic codes: {', '.join(code for code in codes if code in allowed)}. "
-                    f"Failed diagnostic checks: {failed}.",
+                    f"Failed diagnostic checks: {failed}.{guidance}",
                 ),
             ]
         )
     return ModelRequest(model_id=plan.model, messages=messages, config=plan.config)
 
 
-def pending(history: list[Attempt], repairs: int) -> bool:
+def pending(history: list[Attempt], repairs: int, protocol: int = 1) -> bool:
     if not history:
         return True
     last = history[-1]
@@ -316,19 +417,50 @@ def pending(history: list[Attempt], repairs: int) -> bool:
         or last.index >= repairs
     ):
         return False
-    signature = (
+    if protocol == 2:
+        if last.held_out is None or last.held_out.status in UNKNOWN:
+            return False
+        # An unused strategy is meaningful even when the last diagnosis repeats.
+        return STRATEGIES[last.index] not in {item.strategy for item in history}
+    return not any(
+        item.feedback and failure_signature(item.feedback) == failure_signature(result)
+        for item in history[:-1]
+    )
+
+
+def failure_signature(result: VerificationResult) -> tuple[object, ...]:
+    return (
         result.status,
         tuple(case.id for case in result.cases if case.passed is False),
     )
-    return not any(
-        item.feedback
-        and signature
-        == (
-            item.feedback.status,
-            tuple(case.id for case in item.feedback.cases if case.passed is False),
-        )
-        for item in history[:-1]
-    )
+
+
+def candidate_key(item: Attempt) -> str | None:
+    if item.audit and item.audit.extraction.source is not None:
+        return item.audit.extraction.source
+    return item.response.text if item.response else None
+
+
+def termination(history: list[Attempt], plan: Plan) -> str:
+    if not history:
+        return "awaiting_initial"
+    last = history[-1]
+    if last.error:
+        return last.error
+    if last.feedback is None or last.held_out is None:
+        return "awaiting_verification"
+    if last.feedback.status in UNKNOWN or last.held_out.status in UNKNOWN:
+        return "infrastructure_unavailable"
+    if last.feedback.valid:
+        return "diagnostics_passed"
+    if pending(history, plan.repairs, plan.verification_protocol):
+        return "next_strategy_available"
+    key = candidate_key(last)
+    if key is not None and any(
+        candidate_key(previous) == key for previous in history[:-1]
+    ):
+        return "repeated_candidate"
+    return "repair_limit" if last.index >= plan.repairs else "repeated_failure"
 
 
 def estimate(plan: Plan, model: ModelConfig) -> Decimal:
@@ -393,7 +525,7 @@ def generate(
         )
     for task in tasks:
         history = [item for item in journal.attempts if item.task == task.id]
-        if not pending(history, plan.repairs):
+        if not pending(history, plan.repairs, plan.verification_protocol):
             continue
         index = len(history)
         request = request_for(plan, task, history[-1] if history else None)
@@ -403,7 +535,14 @@ def generate(
             active_mock = MockProvider(
                 {task.prompt(): [task.fixtures[min(index, len(task.fixtures) - 1)]]}
             )
-        attempt = Attempt(task=task.id, index=index, error="interrupted")
+        attempt = Attempt(
+            task=task.id,
+            index=index,
+            error="interrupted",
+            strategy=STRATEGIES[index - 1]
+            if plan.verification_protocol == 2 and index
+            else None,
+        )
         journal.attempts.append(attempt)
         save(path, journal)
         try:
@@ -446,6 +585,9 @@ def evaluate(journal: Journal, backend: ExecutionBackend) -> None:
         task = tasks[attempt.task]
         assert task.entrypoint is not None
         request = VerificationRequest(source=attempt.response.text)
+        if journal.plan.verification_protocol == 2:
+            evaluate_enhanced(attempt, task, backend)
+            continue
         for field, cases in (
             ("feedback", task.cases[:-1]),
             ("held_out", task.cases[-1:]),
@@ -459,6 +601,60 @@ def evaluate(journal: Journal, backend: ExecutionBackend) -> None:
                     multi_file=task.category == "multi_file",
                 ).verify(request)
                 setattr(attempt, field, result)
+
+
+def evaluate_enhanced(attempt: Attempt, task: Task, backend: ExecutionBackend) -> None:
+    assert attempt.response is not None and task.entrypoint is not None
+    raw = attempt.response.text
+    multi_file = task.category == "multi_file"
+    required = {
+        "module-boundary": {"math_helpers"},
+        "module-tax": {"tax_rules"},
+        "module-query": {"encoding_helpers"},
+    }.get(task.id, set())
+    for field, cases in (("feedback", task.cases[:-1]), ("held_out", task.cases[-1:])):
+        previous = getattr(attempt, field)
+        if previous is None or previous.status in UNKNOWN:
+            result, audit = verify_normalized(
+                raw,
+                backend,
+                task.entrypoint,
+                cases,
+                multi_file=multi_file,
+                required_modules=required,
+                semantic=True,
+            )
+            setattr(attempt, field, result)
+            if field == "feedback" and attempt.audit is None:
+                attempt.audit = audit
+    if attempt.index != 0:
+        return
+    if (
+        attempt.normalized_vanilla is None
+        or attempt.normalized_vanilla.status in UNKNOWN
+    ):
+        attempt.normalized_vanilla, _ = verify_normalized(
+            raw,
+            backend,
+            task.entrypoint,
+            task.cases[-1:],
+            multi_file=multi_file,
+            required_modules=required,
+            semantic=False,
+        )
+    if attempt.raw_vanilla is None or attempt.raw_vanilla.status in UNKNOWN:
+        if attempt.audit and attempt.audit.extraction.strategy == "raw":
+            attempt.raw_vanilla = attempt.normalized_vanilla.model_copy(deep=True)
+        else:
+            attempt.raw_vanilla = FunctionalVerifier(
+                None,
+                task.entrypoint,
+                task.cases[-1:],
+                multi_file=multi_file,
+                normalize_fences=False,
+            ).verify(VerificationRequest(source=raw))
+            if attempt.raw_vanilla.status is None:
+                attempt.raw_vanilla = attempt.normalized_vanilla.model_copy(deep=True)
 
 
 def comparison(journal: Journal) -> dict[str, object]:
@@ -480,7 +676,11 @@ def comparison(journal: Journal) -> dict[str, object]:
         return a / b if b else None
 
     initial = measured(first)
-    pass_at_one = ratio(sum(item.valid for item in initial), len(initial))
+    vanilla_attempts = (
+        [item.model_copy(update={"held_out": item.raw_vanilla}) for item in first]
+        if journal.plan.verification_protocol == 2
+        else first
+    )
 
     def metrics(
         chosen: list[Attempt], spent: list[Attempt], repair: bool
@@ -519,7 +719,9 @@ def comparison(journal: Journal) -> dict[str, object]:
             and b.held_out.status not in UNKNOWN
         ]
         return {
-            "pass_at_1": pass_at_one,
+            "pass_at_1": ratio(sum(item.valid for item in initial), len(initial))
+            if repair
+            else ratio(successes, len(results)),
             "syntax_validity": ratio(
                 sum(result.syntax_valid is True for result in results), len(results)
             ),
@@ -562,19 +764,19 @@ def comparison(journal: Journal) -> dict[str, object]:
             else None,
         }
 
-    vanilla = metrics(first, first, False)
+    vanilla = metrics(vanilla_attempts, vanilla_attempts, False)
     enhanced = metrics(final, journal.attempts, True)
     # Deltas use only tasks with both outcomes available.
     paired = [
         (a.held_out, b.held_out)
-        for a, b in zip(first, final, strict=True)
+        for a, b in zip(vanilla_attempts, final, strict=True)
         if measured([a]) and measured([b]) and a.held_out and b.held_out
     ]
     base = ratio(sum(a.valid for a, _ in paired), len(paired))
     end = ratio(sum(b.valid for _, b in paired), len(paired))
     delta = end - base if end is not None and base is not None else None
     unfinished = any(
-        pending(h, journal.plan.repairs)
+        pending(h, journal.plan.repairs, journal.plan.verification_protocol)
         or (
             h
             and h[-1].response
@@ -587,7 +789,28 @@ def comparison(journal: Journal) -> dict[str, object]:
         )
         for h in histories
     )
+    extra: dict[str, object] = {}
+    if journal.plan.verification_protocol == 2:
+        extra = protocol_metrics(journal, histories, first, final)
+        unfinished = unfinished or any(
+            item.response
+            and (
+                item.raw_vanilla is None
+                or item.normalized_vanilla is None
+                or item.raw_vanilla.status in UNKNOWN
+                or item.normalized_vanilla.status in UNKNOWN
+            )
+            for item in first
+        )
+    if journal.plan.verification_protocol == 1:
+        extra["modes"] = {
+            "raw_vanilla": None,
+            "parser_normalized_vanilla": None,
+            "enhanced_v0_1": enhanced,
+            "enhanced_v0_2": None,
+        }
     return {
+        **extra,
         "plan": journal.plan.model_dump(mode="json"),
         "status": "in_progress" if unfinished else "completed",
         "failed_requests": [
@@ -601,6 +824,139 @@ def comparison(journal: Journal) -> dict[str, object]:
         "relative_improvement": delta / base if delta is not None and base else None,
         "vanilla": vanilla,
         "enhanced": enhanced,
+    }
+
+
+def protocol_metrics(
+    journal: Journal,
+    histories: list[list[Attempt]],
+    first: list[Attempt],
+    final: list[Attempt],
+) -> dict[str, object]:
+    def rate(numerator: int, denominator: int) -> float | None:
+        return numerator / denominator if denominator else None
+
+    def stats(results: list[VerificationResult | None]) -> dict[str, object]:
+        measured = [
+            result for result in results if result and result.status not in UNKNOWN
+        ]
+        return {
+            "evaluated": len(measured),
+            "functional_correctness": rate(
+                sum(result.valid for result in measured), len(measured)
+            ),
+            "syntax_validity": rate(
+                sum(result.syntax_valid is True for result in measured), len(measured)
+            ),
+        }
+
+    audited = [item.audit for item in first if item.audit]
+    entrypoints = [
+        audit.entrypoint_valid
+        for audit in audited
+        if audit.entrypoint_valid is not None
+    ]
+    failures = [
+        item.feedback
+        for item in journal.attempts
+        if item.feedback
+        and not item.feedback.valid
+        and item.feedback.status not in UNKNOWN
+    ]
+    repairs = [
+        (previous, item)
+        for history in histories
+        for previous, item in itertools.pairwise(history)
+        if item.feedback and previous.feedback and item.feedback.status not in UNKNOWN
+    ]
+    by_strategy = {}
+    for strategy in STRATEGIES:
+        observations = [
+            item.feedback
+            for _, item in repairs
+            if item.strategy == strategy and item.feedback
+        ]
+        by_strategy[strategy] = rate(
+            sum(result.valid for result in observations), len(observations)
+        )
+    paired_parser = [
+        (item.raw_vanilla, item.normalized_vanilla)
+        for item in first
+        if item.raw_vanilla
+        and item.normalized_vanilla
+        and item.raw_vanilla.status not in UNKNOWN
+        and item.normalized_vanilla.status not in UNKNOWN
+    ]
+    paired_repair = [
+        (a.normalized_vanilla, b.held_out)
+        for a, b in zip(first, final, strict=True)
+        if a.normalized_vanilla
+        and b.held_out
+        and a.normalized_vanilla.status not in UNKNOWN
+        and b.held_out.status not in UNKNOWN
+    ]
+    return {
+        "modes": {
+            "raw_vanilla": stats([item.raw_vanilla for item in first]),
+            "parser_normalized_vanilla": stats(
+                [item.normalized_vanilla for item in first]
+            ),
+            "enhanced_v0_1": None,
+            "enhanced_v0_2": stats([item.held_out for item in final]),
+        },
+        "parser_gain": rate(
+            sum(int(b.valid) - int(a.valid) for a, b in paired_parser),
+            len(paired_parser),
+        ),
+        "repair_gain": rate(
+            sum(int(b.valid) - int(a.valid) for a, b in paired_repair),
+            len(paired_repair),
+        ),
+        "raw_response_format_validity": rate(
+            sum(a.raw_format_valid for a in audited), len(audited)
+        ),
+        "normalized_syntax_validity": rate(
+            sum(a.normalized_syntax_valid for a in audited), len(audited)
+        ),
+        "entrypoint_validity": rate(sum(entrypoints), len(entrypoints)),
+        "parser_recovery_rate": rate(
+            sum(a.normalized_syntax_valid and not a.raw_format_valid for a in audited),
+            sum(not a.raw_format_valid for a in audited),
+        ),
+        "semantic_diagnostic_coverage": rate(
+            sum(
+                any(d.code in INTERFACE_CODES for d in item.diagnostics)
+                for item in failures
+            ),
+            len(failures),
+        ),
+        "repair_strategy_success_rate": by_strategy,
+        "repeated_failure_rate": rate(
+            sum(
+                previous.feedback is not None
+                and item.feedback is not None
+                and not item.feedback.valid
+                and failure_signature(previous.feedback)
+                == failure_signature(item.feedback)
+                for previous, item in repairs
+            ),
+            len(repairs),
+        ),
+        "termination_reasons": {
+            task.id: termination(history, journal.plan)
+            for task, history in zip(tasks_for(journal), histories, strict=True)
+        },
+        "avoided_api_requests": None,
+        "verification_overhead_seconds": (
+            sum(
+                item.audit.verification_overhead_seconds
+                for item in journal.attempts
+                if item.audit
+            )
+            if audited
+            else None
+        ),
+        "actual_experiment_cost_usd": None,
     }
 
 
@@ -665,6 +1021,7 @@ def main() -> int:
         ],
     )
     parser.add_argument("artifact", type=Path)
+    parser.add_argument("--verification-protocol", type=int, choices=[1, 2], default=1)
     parser.add_argument("--count", type=int, choices=list(CAPS), default=1)
     parser.add_argument("--provider", choices=["mock", "bedrock"], default="mock")
     parser.add_argument("--model-version", default="fixture-v2")
@@ -688,7 +1045,10 @@ def main() -> int:
                         "Record the Bedrock model revision or deployment identifier."
                     )
                 state = Journal(
+                    schema_version=args.verification_protocol,
                     plan=Plan(
+                        verification_protocol=args.verification_protocol,
+                        prompt_version=args.verification_protocol,
                         provider=args.provider,
                         model=model.model_id
                         if args.provider == "bedrock"
@@ -703,7 +1063,7 @@ def main() -> int:
                             max_output_tokens=model.max_output_tokens,
                         ),
                         model_config_sha256=digest(MODEL.read_bytes()),
-                    )
+                    ),
                 )
                 save(args.artifact, state)
             else:

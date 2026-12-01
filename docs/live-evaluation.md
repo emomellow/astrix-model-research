@@ -33,3 +33,5 @@ No model weights change. Mock results validate the harness. Vanilla measures ini
 ## User-reported first Bedrock smoke request
 
 The project operator reports a successful Converse call to `qwen.qwen3-coder-next` in `eu-west-2`. The call returned a Python primality-check function in 3.15 seconds, used 28 input and 512 output tokens, and ended with `max_tokens`. The reported estimated cost was USD 0.00097416. This is a connectivity observation. Independent correctness, account-wide access, and comparative performance were not measured in that request. A `max_tokens` response may be incomplete and still needs normal verification. Regional prices require separate verification before a live evaluation.
+
+See [Enhanced verification v0.2](enhanced-verification-v2.md) for the optional versioned protocol.
