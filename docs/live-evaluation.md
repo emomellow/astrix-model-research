@@ -1,0 +1,23 @@
+# Paired model evaluation
+
+Run commands from the repository root. Install the package with `python -m pip install -e '.[dev,aws]'`. A comparison shares its initial response between Vanilla and Enhanced. Only Enhanced can receive feedback, with up to three repairs, one request at a time and retries disabled. The initial and final held-out scores are calculated independently of the diagnostic cases. The last case per task is held out from repair feedback. The source cases are repository-visible and should be supplemented by a separately controlled suite for blind model comparisons.
+
+## Offline smoke, pilot and full plans
+
+Use `astrix-evaluate init artifacts/run.jsonl --count 1`, `--count 5` or `--count 30`. The default provider uses repository-owned scripted reference candidates. Run `astrix-evaluate generate artifacts/run.jsonl`. Transfer the journal to a checkout at the same commit with a trusted Docker image and run `astrix-evaluate evaluate artifacts/run.jsonl --image "$image_id"`. Return the evaluated journal and repeat generation and evaluation until the report is complete. Each generation pass produces at most one candidate per task. A persisted interrupted request is terminal and never automatically resubmitted. Keep one operator per experiment and avoid concurrent copies. Use `astrix-evaluate report artifacts/run.jsonl --report-dir artifacts/comparison` for JSON, CSV and Markdown.
+
+## GitHub Actions handoff
+
+The feature branch runs an offline Docker pilot. Once the workflow is available on the default branch, an authorized operator can dispatch it at the journal's source revision with the base64-encoded JSONL as `journal_base64`. Download the returned journal from the `paired-evaluation` artifact. GitHub limits dispatch inputs to 65,535 characters. Use the same commands and immutable image on a dedicated compatible worker for larger journals. Transfer only between authorized locations. Dispatch inputs can be visible through workflow metadata, so use the local worker route for sensitive or unpublished model output. The CI job uses no AWS credentials and grants only read access to the repository.
+
+The JSONL has a versioned header, candidate and result rows, and a SHA-256 footer. The evaluator checks the source commit and benchmark digest before processing. The checksum detects corruption, and authenticated transfer and a trusted evaluator are required to establish provenance. Heuristic credential scanning is supplemental. Review candidates before transfer and never upload tokens or private source. Keep held-out result artifacts separate from model prompts. Only allowlisted diagnostic codes and counts enter repair prompts.
+
+## Future authorized Bedrock use
+
+1. Verify AWS account status, model access in London, deployment identifier, and official prices. Update the model YAML with verified prices and date. Review the configured temperature and output limit against the deployment.
+2. Enable live inference explicitly in model and budget YAML. Make the verified configuration available consistently in the inference and evaluation checkouts without committing credentials.
+3. Use `astrix-evaluate init artifacts/run.jsonl --provider bedrock --model-version DEPLOYMENT --count 1`. Choose a conservative `--input-bound`. Use `astrix-evaluate estimate artifacts/run.jsonl` to review the total worst-case estimate across initial and repair generations. The smoke, pilot and full caps are USD 0.10, 1 and 5 respectively. The existing ledger also applies per-request and USD 50 total checks. Check the ledger and actual AWS billing separately.
+4. After explicit approval, load the runtime secret through the approved secret store. In Colab use `AWS_BEARER_TOKEN_BEDROCK`. Run `astrix-evaluate generate artifacts/run.jsonl --region-verified --confirm EXPERIMENT_ID`. Keep the same persistent budget ledger across sessions. Remove the runtime secret when finished.
+5. Transfer each candidate batch and return its evaluation journal before requesting another repair. Account-verification errors are recorded without retry. Review partial failures before authorizing a new experiment.
+
+No model weights change. Mock results validate the harness. Vanilla measures initial responses, whereas Enhanced measures the system after bounded repairs. Absolute improvement is a fraction of paired tasks and relative improvement is null when the paired Vanilla baseline is zero. Metrics exclude unavailable infrastructure outcomes and report missing observations as null. The reports attribute initial tokens and cost to both modes for comparison, while the actual experiment requests that response only once.
