@@ -1,7 +1,7 @@
 name: Paired sandbox evaluation
 on:
   push:
-    branches: [feat/live-model-evaluation]
+    branches: [feat/live-model-evaluation, fix/colab-repository-setup]
   workflow_dispatch:
     inputs:
       journal_base64:

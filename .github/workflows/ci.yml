@@ -27,7 +27,7 @@ jobs:
 
   sandbox-integration:
     # Run once per feature-branch push, including pushes backing a draft PR.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/feat/functional-verification'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/feat/functional-verification' || github.ref == 'refs/heads/fix/colab-repository-setup')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
