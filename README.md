@@ -29,3 +29,5 @@ Run these commands from the checkout root. Output commands require a new filenam
 Astrix AI participates in NVIDIA Inception and has AWS Activate credit. Program participation and credits describe support and funding only.
 
 The pilot now contains 30 tasks. Static analysis is the default. See [sandbox execution](docs/sandbox.md) for the optional functional run and its isolation requirements.
+
+See [paired model evaluation](docs/live-evaluation.md) for the offline Phase 3 workflow.
